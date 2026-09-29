@@ -1,0 +1,98 @@
+import 'package:flutter/material.dart';
+import '../../core/models/syllabus_model.dart';
+import '../../core/theme/theme.dart';
+import '../common/status_badge.dart';
+
+class WeeklySyllabusCard extends StatelessWidget {
+  final SyllabusModel syllabus;
+  final VoidCallback? onTap;
+
+  const WeeklySyllabusCard({
+    super.key,
+    required this.syllabus,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isLocked = syllabus.isLocked;
+
+    Widget badge;
+    switch (syllabus.status) {
+      case SyllabusStatus.completed:
+        badge = const StatusBadge(label: 'Selesai', variant: BadgeVariant.success);
+        break;
+      case SyllabusStatus.active:
+        badge = const StatusBadge(label: 'Tugas Aktif', variant: BadgeVariant.warning);
+        break;
+      case SyllabusStatus.locked:
+        badge = const StatusBadge(label: 'Terkunci', variant: BadgeVariant.neutral);
+        break;
+    }
+
+    return Opacity(
+      opacity: isLocked ? 0.75 : 1.0,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: AppDimensions.roundedMd,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: isLocked ? null : onTap,
+            borderRadius: AppDimensions.roundedMd,
+            child: Padding(
+              padding: const EdgeInsets.all(AppDimensions.spaceXl),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              syllabus.weekLabel,
+                              style: AppTypography.bodySm,
+                            ),
+                            const SizedBox(width: 8),
+                            badge,
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          syllabus.title,
+                          style: AppTypography.labelLg.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          syllabus.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.bodySm.copyWith(
+                            color: AppColors.textSecondary,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Icon(
+                    isLocked ? Icons.lock_outline_rounded : Icons.chevron_right_rounded,
+                    color: isLocked ? AppColors.textSecondary : AppColors.textPrimary,
+                    size: 22,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
