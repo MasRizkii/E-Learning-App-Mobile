@@ -61,7 +61,7 @@ class AppTheme {
           foregroundColor: Colors.white,
           elevation: 0,
           shadowColor: Colors.transparent,
-          minimumSize: const Size.fromHeight(AppDimensions.buttonHeight),
+          minimumSize: const Size(64, AppDimensions.buttonHeight),
           shape: const RoundedRectangleBorder(
             borderRadius: AppDimensions.roundedSm, // 8px for controls as per DESIGN.md
           ),
@@ -75,7 +75,7 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.textPrimary,
           side: const BorderSide(color: AppColors.border, width: 1.0),
-          minimumSize: const Size.fromHeight(AppDimensions.buttonHeight),
+          minimumSize: const Size(64, AppDimensions.buttonHeight),
           shape: const RoundedRectangleBorder(
             borderRadius: AppDimensions.roundedSm,
           ),

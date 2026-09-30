@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../core/routes/app_routes.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
 import '../../widgets/profile/profile_menu_item.dart';
 import '../../widgets/profile/profile_stat_card.dart';
-import '../auth/login_screen.dart';
-import 'edit_profile_screen.dart';
-import 'notifications_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -35,8 +33,8 @@ class ProfileScreen extends StatelessWidget {
             ElevatedButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                Navigator.of(context).pushNamedAndRemoveUntil(
+                  AppRoutes.login,
                   (route) => false,
                 );
               },
@@ -189,9 +187,7 @@ class ProfileScreen extends StatelessWidget {
                     iconColor: AppColors.primaryDark,
                     title: 'Edit Profil',
                     onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const EditProfileScreen()),
-                      );
+                      Navigator.of(context).pushNamed(AppRoutes.editProfile);
                     },
                   ),
                   const Divider(indent: 52, endIndent: 16),
@@ -216,9 +212,7 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                     onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-                      );
+                      Navigator.of(context).pushNamed(AppRoutes.notifications);
                     },
                   ),
                   const Divider(indent: 52, endIndent: 16),

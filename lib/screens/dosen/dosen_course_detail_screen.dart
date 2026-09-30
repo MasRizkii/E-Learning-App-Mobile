@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../core/models/syllabus_model.dart';
+import '../../core/routes/app_routes.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
 import '../../widgets/common/status_badge.dart';
-import 'create_material_screen.dart';
 
 class DosenCourseDetailScreen extends StatefulWidget {
   final String courseName;
@@ -24,41 +24,188 @@ class DosenCourseDetailScreen extends StatefulWidget {
 }
 
 class _DosenCourseDetailScreenState extends State<DosenCourseDetailScreen> {
-  late List<SyllabusModel> _syllabusList;
+  List<SyllabusModel> _syllabusList = List.from(SyllabusModel.dummySyllabus);
 
   @override
   void initState() {
     super.initState();
-    _syllabusList = List.from(SyllabusModel.dummySyllabus);
+    if (_syllabusList.isEmpty) {
+      _syllabusList = List.from(SyllabusModel.dummySyllabus);
+    }
   }
 
-  void _navigateToAddMaterial() async {
-    final result = await Navigator.of(context).push<SyllabusModel>(
-      MaterialPageRoute(
-        builder: (_) => CreateMaterialScreen(
-          courseName: widget.courseName,
-          courseCode: widget.courseCode,
-        ),
+  void _showAddSessionDialog() {
+    final nextWeek = _syllabusList.isNotEmpty
+        ? (_syllabusList.map((e) => e.weekNumber).reduce((a, b) => a > b ? a : b) + 1)
+        : 1;
+
+    final weekCtrl = TextEditingController(text: '$nextWeek');
+    final titleCtrl = TextEditingController();
+    final dateCtrl = TextEditingController(text: '${nextWeek * 7} Sep 2026');
+    final descCtrl = TextEditingController();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDimensions.radiusLg)),
       ),
+      builder: (bCtx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            left: AppDimensions.screenMargin,
+            right: AppDimensions.screenMargin,
+            top: 20,
+            bottom: MediaQuery.of(bCtx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Tambah Sesi Perkuliahan', style: AppTypography.h2),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(bCtx).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 1,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Minggu Ke-', style: AppTypography.labelSm.copyWith(fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: weekCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(hintText: '5'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Tanggal Sesi', style: AppTypography.labelSm.copyWith(fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: dateCtrl,
+                          decoration: const InputDecoration(hintText: '12 Okt 2026'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text('Topik / Judul Sesi', style: AppTypography.labelSm.copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(hintText: 'Contoh: Metode Biseksi & Galat Komputasi'),
+              ),
+              const SizedBox(height: 12),
+              Text('Deskripsi Singkat (Opsional)', style: AppTypography.labelSm.copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(hintText: 'Capaian materi perkuliahan minggu ini...'),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: () {
+                  final title = titleCtrl.text.trim().isNotEmpty
+                      ? titleCtrl.text.trim()
+                      : 'Materi Sesi Minggu ${weekCtrl.text.trim()}';
+                  final weekNum = int.tryParse(weekCtrl.text.trim()) ?? nextWeek;
+                  final date = dateCtrl.text.trim().isNotEmpty ? dateCtrl.text.trim() : 'Okt 2026';
+                  final desc = descCtrl.text.trim().isNotEmpty
+                      ? descCtrl.text.trim()
+                      : 'Topik pembelajaran sesi perkuliahan minggu $weekNum.';
+
+                  final newSession = SyllabusModel(
+                    weekNumber: weekNum,
+                    date: date,
+                    title: title,
+                    description: desc,
+                    status: SyllabusStatus.locked,
+                  );
+
+                  Navigator.of(bCtx).pop();
+                  setState(() {
+                    _syllabusList.add(newSession);
+                    _syllabusList.sort((a, b) => a.weekNumber.compareTo(b.weekNumber));
+                  });
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Sesi Minggu $weekNum "$title" berhasil ditambahkan!'),
+                      backgroundColor: const Color(0xFF10B981),
+                    ),
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  minimumSize: const Size.fromHeight(46),
+                ),
+                child: const Text('Simpan Sesi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _navigateToAddMaterial({int? defaultWeek}) async {
+    final result = await Navigator.of(context).pushNamed<SyllabusModel>(
+      AppRoutes.createMaterial,
+      arguments: {
+        'courseName': widget.courseName,
+        'courseCode': widget.courseCode,
+      },
     );
 
     if (result != null) {
       setState(() {
-        _syllabusList.add(result);
-        _syllabusList.sort((a, b) => a.weekNumber.compareTo(b.weekNumber));
+        final existingIdx = _syllabusList.indexWhere((e) => e.weekNumber == result.weekNumber);
+        if (existingIdx >= 0) {
+          _syllabusList[existingIdx] = result;
+        } else {
+          _syllabusList.add(result);
+          _syllabusList.sort((a, b) => a.weekNumber.compareTo(b.weekNumber));
+        }
       });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Materi Minggu ke-${result.weekNumber} "${result.title}" berhasil disimpan!'),
+          backgroundColor: const Color(0xFF10B981),
+        ),
+      );
     }
   }
 
   void _navigateToEditMaterial(SyllabusModel item, int index) async {
-    final result = await Navigator.of(context).push<SyllabusModel>(
-      MaterialPageRoute(
-        builder: (_) => CreateMaterialScreen(
-          courseName: widget.courseName,
-          courseCode: widget.courseCode,
-          existingSyllabus: item,
-        ),
-      ),
+    final result = await Navigator.of(context).pushNamed<SyllabusModel>(
+      AppRoutes.createMaterial,
+      arguments: {
+        'courseName': widget.courseName,
+        'courseCode': widget.courseCode,
+        'existingSyllabus': item,
+      },
     );
 
     if (result != null) {
@@ -270,7 +417,7 @@ class _DosenCourseDetailScreenState extends State<DosenCourseDetailScreen> {
                         ],
                       ),
                       TextButton.icon(
-                        onPressed: _navigateToAddMaterial,
+                        onPressed: _showAddSessionDialog,
                         icon: const Icon(Icons.add_rounded, size: 18, color: AppColors.primary),
                         label: Text(
                           'Tambah Sesi',
@@ -301,12 +448,9 @@ class _DosenCourseDetailScreenState extends State<DosenCourseDetailScreen> {
                       ),
                     )
                   else
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: _syllabusList.length,
-                      separatorBuilder: (context, index) => const SizedBox(height: AppDimensions.spaceMd),
-                      itemBuilder: (context, index) {
+                    for (int index = 0; index < _syllabusList.length; index++) ...[
+                      if (index > 0) const SizedBox(height: AppDimensions.spaceMd),
+                      Builder(builder: (context) {
                         final item = _syllabusList[index];
                         final hasAssignment = item.status == SyllabusStatus.active;
 
@@ -373,11 +517,33 @@ class _DosenCourseDetailScreenState extends State<DosenCourseDetailScreen> {
                                   height: 1.45,
                                 ),
                               ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () => _navigateToAddMaterial(defaultWeek: item.weekNumber),
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                      minimumSize: const Size(0, 30),
+                                    ),
+                                    icon: const Icon(Icons.upload_file_rounded, size: 15, color: AppColors.primary),
+                                    label: Text(
+                                      '+ Unggah Berkas Materi',
+                                      style: AppTypography.labelSm.copyWith(
+                                        color: AppColors.primaryDark,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         );
-                      },
-                    ),
+                      }),
+                    ],
 
                   const SizedBox(height: 100),
                 ],

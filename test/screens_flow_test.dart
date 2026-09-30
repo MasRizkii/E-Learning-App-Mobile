@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:elearning_kampus/core/routes/app_routes.dart';
 import 'package:elearning_kampus/core/theme/theme.dart';
 import 'package:elearning_kampus/screens/auth/login_screen.dart';
 import 'package:elearning_kampus/screens/home/home_screen.dart';
@@ -14,6 +15,8 @@ import 'package:elearning_kampus/screens/dosen/create_course_screen.dart';
 import 'package:elearning_kampus/screens/dosen/dosen_course_detail_screen.dart';
 import 'package:elearning_kampus/screens/dosen/create_material_screen.dart';
 import 'package:elearning_kampus/screens/main_navigation_screen.dart';
+import 'package:elearning_kampus/screens/splash/splash_screen.dart';
+import 'package:elearning_kampus/widgets/common/home_skeleton.dart';
 
 void main() {
   testWidgets('LoginScreen renders fields, CTA, and Dev Quick Login buttons', (tester) async {
@@ -37,6 +40,7 @@ void main() {
       MaterialApp(
         theme: AppTheme.lightTheme,
         home: const LoginScreen(),
+        onGenerateRoute: AppRoutes.onGenerateRoute,
       ),
     );
 
@@ -52,6 +56,7 @@ void main() {
       MaterialApp(
         theme: AppTheme.lightTheme,
         home: const LoginScreen(),
+        onGenerateRoute: AppRoutes.onGenerateRoute,
       ),
     );
 
@@ -59,8 +64,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dev: Login Dosen'));
     await tester.pumpAndSettle();
-    expect(find.text('Dr. Budi Utomo'), findsOneWidget);
-    expect(find.text('DOSEN CMS'), findsOneWidget);
+    expect(find.text('Dr. Budi Utomo 👋'), findsOneWidget);
+    expect(find.text('Dasbor Pengajar'), findsOneWidget);
   });
 
   testWidgets('ExploreCoursesScreen filters and enrollment popup works', (tester) async {
@@ -68,10 +73,11 @@ void main() {
       MaterialApp(
         theme: AppTheme.lightTheme,
         home: const ExploreCoursesScreen(),
+        onGenerateRoute: AppRoutes.onGenerateRoute,
       ),
     );
 
-    expect(find.text('Pencarian & Katalog Kursus'), findsOneWidget);
+    expect(find.text('Eksplorasi Kursus'), findsOneWidget);
     expect(find.text('Metode Numerik'), findsOneWidget);
 
     // Tap a course
@@ -132,8 +138,8 @@ void main() {
       ),
     );
 
-    expect(find.text('Dr. Budi Utomo'), findsOneWidget);
-    expect(find.text('Tambah Mata Kuliah'), findsWidgets);
+    expect(find.text('Dr. Budi Utomo 👋'), findsOneWidget);
+    expect(find.text('Dasbor Pengajar'), findsOneWidget);
 
     // Open CreateCourseScreen
     await tester.pumpWidget(
@@ -242,11 +248,43 @@ void main() {
     // Tap Kursus Tab
     await tester.tap(find.text('Kursus'));
     await tester.pumpAndSettle();
+    expect(find.text('Eksplorasi Kursus'), findsOneWidget);
     expect(find.text('Metode Numerik'), findsOneWidget);
+
+    // Tap back button in Kursus tab to return to Home
+    await tester.tap(find.byTooltip('Kembali ke Beranda'));
+    await tester.pumpAndSettle();
+    expect(find.text('Arya Pratama 👋'), findsOneWidget);
 
     // Tap Profil Tab
     await tester.tap(find.text('Profil'));
     await tester.pumpAndSettle();
     expect(find.text('Jordan Pratama'), findsOneWidget);
+  });
+
+  testWidgets('SplashScreen displays brand and timer', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const SplashScreen(),
+        onGenerateRoute: AppRoutes.onGenerateRoute,
+      ),
+    );
+
+    expect(find.text('E-Learning Kampus'), findsOneWidget);
+    expect(find.text('Portal Akademik & Pembelajaran Digital'), findsOneWidget);
+    expect(find.text('Memuat sistem...'), findsOneWidget);
+  });
+
+  testWidgets('HomeSkeleton renders layout placeholders', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const Scaffold(body: HomeSkeleton()),
+      ),
+    );
+
+    expect(find.byType(HomeSkeleton), findsOneWidget);
+    expect(find.byType(SkeletonBox), findsWidgets);
   });
 }

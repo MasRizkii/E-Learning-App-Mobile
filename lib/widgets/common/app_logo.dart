@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/constants/app_assets.dart';
 import '../../core/theme/app_colors.dart';
 
 class AppLogo extends StatelessWidget {
@@ -13,55 +14,53 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final logoIcon = Container(
+    // Memory-decoded official UNWAHAS logo (works seamlessly in Flutter Web & Mobile without asset loading delay)
+    final logoWidget = SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(size * 0.25),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1A56C596),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Center(
-        child: Icon(
-          Icons.school_rounded,
-          color: Colors.white,
-          size: size * 0.58,
-        ),
+      child: Image.memory(
+        AppAssets.logoUnwahasBytes,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) {
+          return Image.asset(
+            AppAssets.logoUnwahasPath,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+          );
+        },
       ),
     );
 
-    if (!showText) return logoIcon;
+    if (!showText) return logoWidget;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        logoIcon,
+        logoWidget,
         const SizedBox(width: 10),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'E-Learning',
+          children: const [
+            Text(
+              'E-Learning Kampus',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
-                height: 1.1,
+                height: 1.15,
               ),
             ),
+            SizedBox(height: 2),
             Text(
-              'Universitas',
+              'Universitas Wahid Hasyim',
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryDark,
                 height: 1.1,
               ),
             ),

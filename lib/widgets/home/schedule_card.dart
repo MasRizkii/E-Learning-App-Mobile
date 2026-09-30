@@ -18,7 +18,7 @@ class ScheduleCard extends StatelessWidget {
 
     return Container(
       width: 236,
-      padding: const EdgeInsets.all(AppDimensions.spaceLg),
+      constraints: const BoxConstraints(minHeight: 160),
       decoration: BoxDecoration(
         color: isCurrent ? AppColors.background : AppColors.surface,
         borderRadius: AppDimensions.roundedMd,
@@ -36,10 +36,17 @@ class ScheduleCard extends StatelessWidget {
               ]
             : null,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(AppDimensions.spaceLg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -164,6 +171,9 @@ class ScheduleCard extends StatelessWidget {
           ),
         ],
       ),
-    );
+    ),
+  ),
+),
+);
   }
 }

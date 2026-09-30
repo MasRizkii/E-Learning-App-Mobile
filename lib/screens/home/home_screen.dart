@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
 import '../../core/models/course_model.dart';
 import '../../core/models/schedule_model.dart';
+import '../../core/routes/app_routes.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/home/course_card.dart';
 import '../../widgets/home/home_header.dart';
 import '../../widgets/home/schedule_card.dart';
-import '../courses/course_detail_screen.dart';
-import '../courses/explore_courses_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final List<ScheduleModel> schedules;
   final List<CourseModel> courses;
+  final VoidCallback? onSeeAllSchedule;
 
   const HomeScreen({
     super.key,
     this.schedules = ScheduleModel.dummyToday,
     this.courses = CourseModel.dummyList,
+    this.onSeeAllSchedule,
   });
 
   @override
@@ -33,9 +34,10 @@ class HomeScreen extends StatelessWidget {
               HomeHeader(
                 readOnlySearch: true,
                 onSearchTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const ExploreCoursesScreen()),
-                  );
+                  Navigator.of(context).pushNamed(AppRoutes.exploreCourses);
+                },
+                onNotificationTap: () {
+                  Navigator.of(context).pushNamed(AppRoutes.notifications);
                 },
               ),
 
@@ -54,13 +56,27 @@ class HomeScreen extends StatelessWidget {
                           'Jadwal Hari Ini',
                           style: AppTypography.h2.copyWith(fontSize: 19),
                         ),
-                        GestureDetector(
-                          onTap: () {},
-                          child: Text(
-                            'Lihat Semua',
-                            style: AppTypography.labelMd.copyWith(
-                              color: AppColors.primaryDark,
-                              fontWeight: FontWeight.w600,
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: onSeeAllSchedule ??
+                                () {
+                                  Navigator.of(context).pushNamedAndRemoveUntil(
+                                    AppRoutes.mainNavigation,
+                                    (route) => false,
+                                    arguments: 1,
+                                  );
+                                },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              child: Text(
+                                'Lihat Semua',
+                                style: AppTypography.labelMd.copyWith(
+                                  color: AppColors.primaryDark,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -69,7 +85,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: AppDimensions.spaceMd),
                   SizedBox(
-                    height: 180,
+                    height: 195,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
@@ -77,7 +93,10 @@ class HomeScreen extends StatelessWidget {
                       itemCount: schedules.length,
                       separatorBuilder: (context, index) => const SizedBox(width: AppDimensions.spaceMd),
                       itemBuilder: (context, index) {
-                        return ScheduleCard(schedule: schedules[index]);
+                        return ScheduleCard(
+                          schedule: schedules[index],
+                          onTap: onSeeAllSchedule,
+                        );
                       },
                     ),
                   ),
@@ -143,14 +162,13 @@ class HomeScreen extends StatelessWidget {
                         return CourseCard(
                           course: course,
                           onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => CourseDetailScreen(
-                                  courseName: course.title,
-                                  courseCode: course.code,
-                                  lecturerName: course.lecturer,
-                                ),
-                              ),
+                            Navigator.of(context).pushNamed(
+                              AppRoutes.courseDetail,
+                              arguments: {
+                                'courseName': course.title,
+                                'courseCode': course.code,
+                                'lecturerName': course.lecturer,
+                              },
                             );
                           },
                         );

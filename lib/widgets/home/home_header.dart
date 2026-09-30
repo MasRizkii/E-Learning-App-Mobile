@@ -26,7 +26,9 @@ class HomeHeader extends StatelessWidget {
         vertical: AppDimensions.spaceMd,
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Top Navbar: Brand App Name + Notification Bell
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -38,16 +40,21 @@ class HomeHeader extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Selamat Datang,',
-                        style: AppTypography.labelSm.copyWith(
-                          color: AppColors.textSecondary,
+                        'E-Learning Kampus',
+                        style: AppTypography.labelLg.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          fontSize: 16,
+                          letterSpacing: -0.3,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 1),
                       Text(
-                        '$studentName 👋',
-                        style: AppTypography.h2.copyWith(
-                          fontWeight: FontWeight.w700,
+                        'Universitas Wahid Hasyim',
+                        style: AppTypography.labelSm.copyWith(
+                          color: AppColors.primaryDark,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 11,
                         ),
                       ),
                     ],
@@ -60,6 +67,7 @@ class HomeHeader extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(19),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: IconButton(
                   icon: const Icon(
@@ -72,7 +80,32 @@ class HomeHeader extends StatelessWidget {
               ),
             ],
           ),
+
           const SizedBox(height: AppDimensions.spaceLg),
+
+          // Greeting Section (Below Navbar)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Selamat Datang,',
+                style: AppTypography.labelSm.copyWith(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '$studentName 👋',
+                style: AppTypography.h1.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 22,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: AppDimensions.spaceMd),
           TextField(
             onTap: onSearchTap,
             readOnly: readOnlySearch,

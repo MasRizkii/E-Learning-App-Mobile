@@ -1,7 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../core/models/syllabus_model.dart';
+import '../../core/routes/app_routes.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
+import '../../widgets/common/status_badge.dart';
 import '../../widgets/course/weekly_syllabus_card.dart';
 import '../materials/material_detail_screen.dart';
 
@@ -81,7 +84,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                           size: 18,
                           color: AppColors.textPrimary,
                         ),
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () {
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop();
+                          } else {
+                            Navigator.of(context).pushReplacementNamed(
+                              AppRoutes.mainNavigation,
+                              arguments: 2,
+                            );
+                          }
+                        },
                       ),
                     ),
                   ),
@@ -170,70 +182,134 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
                   const SizedBox(height: AppDimensions.space2Xl),
 
-                  // Progress Header
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Materi Perkuliahan', style: AppTypography.h2.copyWith(fontSize: 18)),
-                          const SizedBox(height: 2),
-                          Text('Kurikulum semester ganjil', style: AppTypography.bodySm),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: AppDimensions.roundedFull,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(
-                                color: AppColors.primary,
-                                shape: BoxShape.circle,
-                              ),
+                  if (_activeTabIndex == 1) ...[
+                    // List of Course Announcements
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Pengumuman Kelas', style: AppTypography.h2.copyWith(fontSize: 18)),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.primarySubtle,
+                            borderRadius: AppDimensions.roundedFull,
+                          ),
+                          child: Text(
+                            '3 Pengumuman',
+                            style: AppTypography.labelSm.copyWith(
+                              color: AppColors.primaryDark,
+                              fontWeight: FontWeight.w700,
                             ),
-                            const SizedBox(width: 6),
-                            Text('2 / ${widget.syllabi.length} Selesai', style: AppTypography.labelSm.copyWith(fontWeight: FontWeight.w600)),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: AppDimensions.spaceMd),
+
+                    _buildAnnouncementCard(
+                      title: 'Perpindahan Ruang Kuliah Tatap Muka Minggu ke-3',
+                      date: 'Kemarin, 14:20 WIB',
+                      author: widget.lecturerName,
+                      tag: 'Penting',
+                      tagVariant: BadgeVariant.warning,
+                      content:
+                          'Diberitahukan kepada seluruh mahasiswa peserta mata kuliah ${widget.courseName}, perkuliahan pertemuan tatap muka besok dipindahkan ke Laboratorium Komputasi Gedung C lantai 2. Harap membawa laptop yang telah terpasang software pendukung.',
+                    ),
+
+                    const SizedBox(height: AppDimensions.spaceMd),
+
+                    _buildAnnouncementCard(
+                      title: 'Perpanjangan Batas Pengumpulan Tugas Modul 1',
+                      date: '3 hari lalu',
+                      author: widget.lecturerName,
+                      tag: 'Akademik',
+                      tagVariant: BadgeVariant.primary,
+                      content:
+                          'Berdasarkan evaluasi dan masukan dari perwakilan kelas, batas waktu penyerahan laporan tugas diperpanjang hingga Minggu pukul 23:59 WIB. Pastikan format berkas PDF/DOCX (maks. 15MB).',
+                    ),
+
+                    const SizedBox(height: AppDimensions.spaceMd),
+
+                    _buildAnnouncementCard(
+                      title: 'Rilis Slide Materi Tambahan & Referensi E-Book',
+                      date: '1 minggu lalu',
+                      author: widget.lecturerName,
+                      tag: 'Info Materi',
+                      tagVariant: BadgeVariant.neutral,
+                      content:
+                          'Materi pengayaan mengenai studi kasus implementasi algoritma telah diunggah pada tab Silabus. Mahasiswa diharapkan membaca bab 3 sebelum sesi diskusi interaktif dimulai.',
+                    ),
+
+                    const SizedBox(height: AppDimensions.space4Xl),
+                  ] else ...[
+                    // Progress Header
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Materi Perkuliahan', style: AppTypography.h2.copyWith(fontSize: 18)),
+                            const SizedBox(height: 2),
+                            Text('Kurikulum semester ganjil', style: AppTypography.bodySm),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: AppDimensions.spaceLg),
-
-                  // Weekly Curriculum List
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: widget.syllabi.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: AppDimensions.spaceMd),
-                    itemBuilder: (context, index) {
-                      final item = widget.syllabi[index];
-                      return WeeklySyllabusCard(
-                        syllabus: item,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => MaterialDetailScreen(
-                                weekLabel: item.weekLabel,
-                                topicTitle: item.title,
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: AppDimensions.roundedFull,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.primary,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
+                              const SizedBox(width: 6),
+                              Text('2 / ${widget.syllabi.length} Selesai', style: AppTypography.labelSm.copyWith(fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
 
-                  const SizedBox(height: AppDimensions.space4Xl),
+                    const SizedBox(height: AppDimensions.spaceLg),
+
+                    // Weekly Curriculum List
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: widget.syllabi.length,
+                      separatorBuilder: (context, index) => const SizedBox(height: AppDimensions.spaceMd),
+                      itemBuilder: (context, index) {
+                        final item = widget.syllabi[index];
+                        return WeeklySyllabusCard(
+                          syllabus: item,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              CupertinoPageRoute(
+                                builder: (_) => MaterialDetailScreen(
+                                  courseTitle: widget.courseName,
+                                  courseCode: widget.courseCode,
+                                  weekLabel: item.weekLabel,
+                                  topicTitle: item.title,
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+
+                    const SizedBox(height: AppDimensions.space4Xl),
+                  ],
                 ],
               ),
             ),
@@ -260,6 +336,67 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             fontWeight: FontWeight.w600,
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildAnnouncementCard({
+    required String title,
+    required String date,
+    required String author,
+    required String tag,
+    required BadgeVariant tagVariant,
+    required String content,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(AppDimensions.spaceLg),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppDimensions.roundedMd,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              StatusBadge(label: tag, variant: tagVariant),
+              Text(date, style: AppTypography.bodySm.copyWith(fontSize: 11)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            style: AppTypography.labelLg.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            content,
+            style: AppTypography.bodySm.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(Icons.person_outline_rounded, size: 14, color: AppColors.primaryDark),
+              const SizedBox(width: 4),
+              Text(
+                author,
+                style: AppTypography.labelSm.copyWith(
+                  color: AppColors.primaryDark,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

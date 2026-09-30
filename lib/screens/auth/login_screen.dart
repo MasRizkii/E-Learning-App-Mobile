@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../core/routes/app_routes.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_logo.dart';
-import '../dosen/dosen_home_screen.dart';
-import '../main_navigation_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -37,14 +36,23 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
     setState(() => _isLoading = false);
 
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) => const MainNavigationScreen(),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(opacity: animation, child: child);
-        },
-      ),
-    );
+    final identifier = _identifierController.text.trim().toLowerCase();
+    final isDosen = identifier.contains('dosen') ||
+        identifier.contains('@kampus.ac.id') ||
+        identifier.startsWith('nip') ||
+        identifier.startsWith('nidn');
+
+    if (isDosen) {
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.dosenHome,
+        (route) => false,
+      );
+    } else {
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.mainNavigation,
+        (route) => false,
+      );
+    }
   }
 
   @override
@@ -99,13 +107,13 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: AppDimensions.spaceXl),
 
                     // App Logo Spotlight
-                    const AppLogo(size: 64),
+                    const AppLogo(size: 68),
 
                     const SizedBox(height: AppDimensions.spaceLg),
 
                     // Header Section
                     Text(
-                      'Log in to Learning Campus',
+                      'E-Learning Kampus',
                       textAlign: TextAlign.center,
                       style: AppTypography.headlineLg.copyWith(
                         fontWeight: FontWeight.w700,
@@ -113,9 +121,19 @@ class _LoginScreenState extends State<LoginScreen> {
                         letterSpacing: -0.5,
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Universitas Wahid Hasyim',
+                      textAlign: TextAlign.center,
+                      style: AppTypography.labelSm.copyWith(
+                        color: AppColors.primaryDark,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                    ),
                     const SizedBox(height: 6),
                     Text(
-                      'Enter your details to continue learning.',
+                      'Silakan masuk untuk melanjutkan pembelajaran.',
                       textAlign: TextAlign.center,
                       style: AppTypography.bodySm.copyWith(
                         color: AppColors.textSecondary,
@@ -232,14 +250,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: AppDimensions.space2Xl),
 
                     // Primary Action Button
-                    ElevatedButton(
-                      onPressed: _isLoading ? null : _handleLogin,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: AppDimensions.roundedSm,
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: _isLoading ? null : _handleLogin,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: AppDimensions.roundedSm,
+                          ),
                         ),
-                      ),
                       child: _isLoading
                           ? const SizedBox(
                               width: 22,
@@ -267,45 +287,20 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ],
                             ),
+                      ),
                     ),
 
-                    const SizedBox(height: AppDimensions.space3Xl),
-
-                    // Bottom Register Prompt
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          'Belum punya akun?',
-                          style: AppTypography.bodySm.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        GestureDetector(
-                          onTap: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Pendaftaran akun mahasiswa terhubung otomatis via SIKADU.'),
-                              ),
-                            );
-                          },
-                          child: Text(
-                            'Daftar',
-                            style: AppTypography.labelMd.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: AppDimensions.spaceLg),
+                    const SizedBox(height: AppDimensions.spaceXl),
 
                     // Campus IT Help Link
                     TextButton.icon(
-                      onPressed: () {},
+                      onPressed: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Akun otomatis aktif sesuai data SIKADU UNWAHAS. Hubungi Helpdesk TI jika bermasalah.'),
+                          ),
+                        );
+                      },
                       style: TextButton.styleFrom(
                         backgroundColor: AppColors.surface,
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -354,8 +349,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   onPressed: () {
-                                    Navigator.of(context).pushReplacement(
-                                      MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+                                    Navigator.of(context).pushNamedAndRemoveUntil(
+                                      AppRoutes.mainNavigation,
+                                      (route) => false,
                                     );
                                   },
                                   style: OutlinedButton.styleFrom(
@@ -381,8 +377,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   onPressed: () {
-                                    Navigator.of(context).pushReplacement(
-                                      MaterialPageRoute(builder: (_) => const DosenHomeScreen()),
+                                    Navigator.of(context).pushNamedAndRemoveUntil(
+                                      AppRoutes.dosenHome,
+                                      (route) => false,
                                     );
                                   },
                                   style: OutlinedButton.styleFrom(

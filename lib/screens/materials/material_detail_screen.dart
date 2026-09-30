@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/status_badge.dart';
@@ -34,19 +35,64 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
     super.dispose();
   }
 
-  void _simulatePickFile() {
-    // Simulating file picking with 15MB limit check
-    setState(() {
-      _selectedFileName = 'Tugas02_Jordan_TIK2023001.pdf';
-      _selectedFileSize = '2.45 MB';
-    });
+  Future<void> _pickFile() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'docx', 'jpg', 'png'],
+      );
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Berkas berhasil dipilih (Di bawah batas 15MB).'),
-        duration: Duration(seconds: 2),
-      ),
-    );
+      if (result == null || result.files.isEmpty) return;
+
+      final file = result.files.first;
+      final int maxBytes = 15 * 1024 * 1024; // Batas 15 MB
+
+      if (file.size > maxBytes) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: const [
+                Icon(Icons.error_outline_rounded, color: Colors.white, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text('Ukuran berkas melebihi batas maksimal 15 MB!'),
+                ),
+              ],
+            ),
+            backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+        return;
+      }
+
+      final sizeFormatted = file.size > 1024 * 1024
+          ? '${(file.size / (1024 * 1024)).toStringAsFixed(2)} MB'
+          : '${(file.size / 1024).toStringAsFixed(1)} KB';
+
+      if (!mounted) return;
+      setState(() {
+        _selectedFileName = file.name;
+        _selectedFileSize = sizeFormatted;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Berkas "${file.name}" berhasil dipilih ($sizeFormatted).'),
+          backgroundColor: AppColors.success,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih berkas: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   void _clearFile() {
@@ -108,11 +154,15 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
           children: [
             const Icon(Icons.school_rounded, size: 18, color: AppColors.primary),
             const SizedBox(width: 8),
-            Text(
-              '${widget.courseTitle} • ${widget.courseCode}',
-              style: AppTypography.labelMd.copyWith(
-                color: AppColors.textSecondary,
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: Text(
+                '${widget.courseTitle} • ${widget.courseCode}',
+                style: AppTypography.labelMd.copyWith(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
@@ -376,7 +426,7 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
 
                   // Dropzone Interactive Box
                   GestureDetector(
-                    onTap: _isSubmitted ? null : _simulatePickFile,
+                    onTap: _isSubmitted ? null : _pickFile,
                     child: Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
