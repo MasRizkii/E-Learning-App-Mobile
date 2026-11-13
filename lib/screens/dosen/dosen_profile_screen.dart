@@ -1,83 +1,64 @@
 import 'package:flutter/material.dart';
+import '../../core/config/supabase_config.dart';
+import '../../core/models/course_model.dart';
+import '../../core/models/user_model.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/services/auth_service.dart';
 import '../../core/theme/theme.dart';
-import '../../widgets/common/app_logo.dart';
 import '../../widgets/common/app_network_image.dart';
+import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/logout_dialog.dart';
+import '../../widgets/common/status_popup.dart';
 
-class DosenProfileScreen extends StatelessWidget {
-  const DosenProfileScreen({super.key});
+class DosenProfileScreen extends StatefulWidget {
+  final List<CourseModel> courses;
+  const DosenProfileScreen({super.key, this.courses = const []});
+
+  @override
+  State<DosenProfileScreen> createState() => _DosenProfileScreenState();
+}
+
+class _DosenProfileScreenState extends State<DosenProfileScreen> {
+  String? _avatarUrl;
+  UserModel? _profile;
+
+  @override
+  void initState() {
+    super.initState();
+    _profile = AuthService.instance.cachedProfile;
+    _avatarUrl = AuthService.instance.resolveAvatarUrl(_profile?.avatarUrl);
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile({bool forceRefresh = false}) async {
+    final client = SupabaseConfig.client;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) return;
+    try {
+      final profile = await AuthService.instance.currentProfile(forceRefresh: forceRefresh);
+      final resolvedAvatar = AuthService.instance.resolveAvatarUrl(profile?.avatarUrl);
+      if (mounted) {
+        setState(() {
+          _profile = profile;
+          if (resolvedAvatar != null) _avatarUrl = resolvedAvatar;
+        });
+      }
+    } catch (_) {}
+  }
 
   void _showLogoutDialog(BuildContext context) {
-    showDialog(
+    showLogoutConfirmationDialog(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: AppColors.background,
-        shape: const RoundedRectangleBorder(borderRadius: AppDimensions.roundedLg),
-        title: Text('Keluar dari Akun Dosen', style: AppTypography.h2),
-        content: Text('Apakah Anda yakin ingin keluar dari akun ini?', style: AppTypography.bodyMd),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: Text('Batal', style: AppTypography.labelMd.copyWith(color: AppColors.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(dialogCtx).pop();
-              Navigator.of(context).pushNamedAndRemoveUntil(
-                AppRoutes.login,
-                (route) => false,
-              );
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-            child: Text('Keluar', style: AppTypography.labelMd.copyWith(color: Colors.white)),
-          ),
-        ],
-      ),
+      title: 'Keluar dari Akun Dosen',
+      message: 'Apakah Anda yakin ingin keluar dari akun ini?',
     );
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: AppDimensions.screenMargin),
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        border: Border(
-          bottom: BorderSide(color: AppColors.border, width: 0.8),
-        ),
-      ),
-      child: Row(
-        children: [
-          const AppLogo(size: 32),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Profil Pengajar',
-                  style: AppTypography.h2.copyWith(fontSize: 16),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Universitas Wahid Hasyim',
-                  style: AppTypography.labelSm.copyWith(
-                    color: AppColors.primaryDark,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 10,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.notifications_none_rounded, color: AppColors.textPrimary),
-            onPressed: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
-          ),
-        ],
-      ),
+    return const AppTopBar(
+      title: 'Profil Pengajar',
+      subtitle: 'Universitas Wahid Hasyim',
+      useSafeArea: false,
     );
   }
 
@@ -109,9 +90,9 @@ class DosenProfileScreen extends StatelessWidget {
                       shape: BoxShape.circle,
                       border: Border.all(color: AppColors.surface, width: 3),
                     ),
-                    child: const ClipOval(
+                    child: ClipOval(
                       child: AppNetworkImage(
-                        imageUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+                        imageUrl: _avatarUrl ?? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
                         fit: BoxFit.cover,
                         placeholderIcon: Icons.person_rounded,
                       ),
@@ -140,16 +121,29 @@ class DosenProfileScreen extends StatelessWidget {
               const SizedBox(height: 12),
 
               Text(
-                'Dr. Budi Utomo, S.T., M.Kom.',
+                (_profile?.namaLengkap.isNotEmpty ?? false)
+                    ? _profile!.namaLengkap
+                    : 'Dr. Budi Utomo, S.T., M.Kom.',
                 style: AppTypography.h1.copyWith(fontSize: 20),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 4),
-              Text(
-                'NIDN: 0012345678 • budi.utomo@universitas.ac.id',
-                style: AppTypography.bodySm,
-                textAlign: TextAlign.center,
-              ),
+              Builder(builder: (context) {
+                final authEmail = SupabaseConfig.client?.auth.currentUser?.email?.trim();
+                final effectiveEmail = (authEmail != null && authEmail.isNotEmpty)
+                    ? authEmail
+                    : ((_profile?.email.isNotEmpty ?? false)
+                        ? _profile!.email
+                        : 'budi.utomo@universitas.ac.id');
+                final effectiveNidn = (_profile?.identifierId.isNotEmpty ?? false)
+                    ? _profile!.identifierId
+                    : '0012345678';
+                return Text(
+                  'NIDN: $effectiveNidn • $effectiveEmail',
+                  style: AppTypography.bodySm,
+                  textAlign: TextAlign.center,
+                );
+              }),
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -170,7 +164,9 @@ class DosenProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      'Dosen Teknik Informatika',
+                      (_profile?.programStudi.isNotEmpty ?? false)
+                          ? 'Dosen ${_profile!.programStudi}'
+                          : 'Dosen Teknik Informatika',
                       style: AppTypography.labelSm.copyWith(
                         color: AppColors.primaryDark,
                         fontWeight: FontWeight.w700,
@@ -224,7 +220,7 @@ class DosenProfileScreen extends StatelessWidget {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          Text('3', style: AppTypography.h1.copyWith(fontSize: 26)),
+                          Text('${widget.courses.length}', style: AppTypography.h1.copyWith(fontSize: 26)),
                           const SizedBox(height: 2),
                           Text('Kelas Aktif', style: AppTypography.bodySm.copyWith(fontSize: 12)),
                         ],
@@ -272,7 +268,10 @@ class DosenProfileScreen extends StatelessWidget {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          Text('124', style: AppTypography.h1.copyWith(fontSize: 26)),
+                          Text(
+                            '${widget.courses.fold<int>(0, (sum, c) => sum + c.studentCount)}',
+                            style: AppTypography.h1.copyWith(fontSize: 26),
+                          ),
                           const SizedBox(height: 2),
                           Text('Total Mahasiswa', style: AppTypography.bodySm.copyWith(fontSize: 12)),
                         ],
@@ -308,8 +307,9 @@ class DosenProfileScreen extends StatelessWidget {
                     _buildMenuItem(
                       icon: Icons.person_outline_rounded,
                       title: 'Edit Data Pengajar',
-                      onTap: () {
-                        Navigator.of(context).pushNamed(AppRoutes.editProfile);
+                      onTap: () async {
+                        final changed = await Navigator.of(context).pushNamed(AppRoutes.editProfile);
+                        if (changed == true) _loadProfile(forceRefresh: true);
                       },
                     ),
                     const Divider(indent: 52, endIndent: 16),
@@ -325,8 +325,11 @@ class DosenProfileScreen extends StatelessWidget {
                       icon: Icons.import_contacts_rounded,
                       title: 'Panduan Kurikulum & Silabus',
                       onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Membuka dokumen panduan kurikulum universitas.')),
+                        showAppStatusPopup(
+                          context: context,
+                          title: 'Panduan Kurikulum & Silabus',
+                          message: 'Dokumen panduan kurikulum & penyusunan silabus UNWAHAS tersedia di portal akademik kampus.',
+                          type: AppStatusPopupType.info,
                         );
                       },
                     ),
@@ -335,8 +338,11 @@ class DosenProfileScreen extends StatelessWidget {
                       icon: Icons.help_outline_rounded,
                       title: 'Layanan Bantuan Dosen',
                       onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Helpdesk TI Kampus: support@universitas.ac.id')),
+                        showAppStatusPopup(
+                          context: context,
+                          title: 'Layanan Bantuan Dosen',
+                          message: 'Helpdesk TI Kampus: support@universitas.ac.id',
+                          type: AppStatusPopupType.info,
                         );
                       },
                     ),

@@ -1,17 +1,37 @@
-# elearning_kampus
+# E-Learning Kampus
 
-A new Flutter project.
+Aplikasi Flutter untuk pembelajaran mahasiswa dan pengajar UNWAHAS.
 
-## Getting Started
+## Konfigurasi aman
 
-This project is a starting point for a Flutter application.
+Jangan simpan kunci Gemini atau kredensial layanan lain di aplikasi Flutter.
+Sediakan konfigurasi Supabase ketika menjalankan aplikasi:
 
-A few resources to get you started if this is your first Flutter project:
+```sh
+flutter run --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_KEY
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Terapkan seluruh berkas pada `supabase/migrations/`, kemudian deploy Edge
+Function chatbot dan simpan kunci Gemini hanya sebagai secret server:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+supabase functions deploy chatbot
+supabase secrets set GEMINI_API_KEY=YOUR_ROTATED_GEMINI_KEY
+```
+
+Buat pengguna melalui Supabase Auth. Trigger migrasi membuat profil berperan
+`mahasiswa`; tetapkan `role = 'dosen'` hanya melalui dashboard/admin backend.
+RLS membatasi mahasiswa pada submission miliknya sendiri, sementara dosen dapat
+menilai submission dan mengelola materi.
+
+> Kunci Gemini yang pernah dikomit harus dihapus/revokasi pada Google AI Studio
+> sebelum deployment. Riwayat Git juga perlu dipindai atau dibersihkan bila
+> repositori pernah dipublikasikan.
+
+## Validasi
+
+```sh
+flutter analyze
+flutter test
+```

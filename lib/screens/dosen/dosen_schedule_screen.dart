@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../core/models/course_model.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/theme.dart';
-import '../../widgets/common/app_logo.dart';
+import '../../widgets/common/app_top_bar.dart';
 
 class DosenScheduleItem {
   final String time;
@@ -24,166 +25,173 @@ class DosenScheduleItem {
 }
 
 class DosenScheduleScreen extends StatefulWidget {
-  const DosenScheduleScreen({super.key});
+  final List<CourseModel> courses;
+
+  const DosenScheduleScreen({super.key, this.courses = const []});
 
   @override
   State<DosenScheduleScreen> createState() => _DosenScheduleScreenState();
 }
 
 class _DosenScheduleScreenState extends State<DosenScheduleScreen> {
-  DateTime _selectedDate = DateTime(2026, 9, 8); // Default 8 Sep 2026 (Selasa)
+  final List<String> _days = const ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  String _selectedDay = 'Selasa';
 
-  final List<DosenScheduleItem> _schedules = const [
-    DosenScheduleItem(
-      time: '08:00 - 09:40 WIB',
-      courseTitle: 'Fisika Lanjut & Komputasi',
-      courseCode: 'FIS2101W',
-      room: 'Ruang R.302 • Gedung B',
-      classGroup: 'Kelas Bersama',
-      studentCount: '48 Mahasiswa',
-      isOngoing: true,
-    ),
-    DosenScheduleItem(
-      time: '10:00 - 11:40 WIB',
-      courseTitle: 'Metode Numerik',
-      courseCode: 'TIK2610W',
-      room: 'Lab Komputasi 3',
-      classGroup: 'Kelas A',
-      studentCount: '42 Mahasiswa',
-      isOngoing: false,
-    ),
-    DosenScheduleItem(
-      time: '13:30 - 15:30 WIB',
-      courseTitle: 'Bimbingan Skripsi & Riset',
-      courseCode: 'TIK4001',
-      room: 'Ruang Dosen 204',
-      classGroup: 'Bimbingan',
-      studentCount: '6 Mahasiswa',
-      isOngoing: false,
-    ),
-  ];
-
-  String _getDayName(int weekday) {
-    switch (weekday) {
-      case 1:
-        return 'Senin';
-      case 2:
-        return 'Selasa';
-      case 3:
-        return 'Rabu';
-      case 4:
-        return 'Kamis';
-      case 5:
-        return 'Jumat';
-      case 6:
-        return 'Sabtu';
-      default:
-        return 'Minggu';
+  Map<String, List<DosenScheduleItem>> get _schedulesByDay {
+    final schedules = <String, List<DosenScheduleItem>>{};
+    for (final course in widget.courses) {
+      final pieces = course.scheduleTime.split(',');
+      final day = pieces.isNotEmpty ? pieces.first.trim() : 'Senin';
+      final time = pieces.length > 1 ? pieces.sublist(1).join(',').trim() : course.scheduleTime;
+      if (_days.contains(day)) {
+        schedules.putIfAbsent(day, () => []).add(DosenScheduleItem(
+          time: time,
+          courseTitle: course.title,
+          courseCode: course.code,
+          room: course.room.isNotEmpty ? course.room : 'Ruang belum ditentukan',
+          classGroup: 'Kelas Aktif',
+          studentCount: '${course.studentCount} Mahasiswa',
+        ));
+      }
     }
+    return schedules;
   }
 
-  String _getMonthName(int month) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    return months[(month - 1) % 12];
-  }
-
-  void _openDatePicker() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2026, 8, 1),
-      lastDate: DateTime(2027, 2, 28),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: AppColors.primary,
-              onPrimary: Colors.white,
-              onSurface: AppColors.textPrimary,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-
-    if (picked != null) {
-      setState(() {
-        _selectedDate = picked;
-      });
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Menampilkan jadwal untuk ${_getDayName(picked.weekday)}, ${picked.day} ${_getMonthName(picked.month)} ${picked.year}'),
-          backgroundColor: const Color(0xFF10B981),
-        ),
-      );
-    }
-  }
+  /*
+    'Senin': [
+      DosenScheduleItem(
+        time: '08:00 - 09:40 WIB',
+        courseTitle: 'Algoritma & Pemrograman',
+        courseCode: 'TIK1101',
+        room: 'Lab Komputer 1',
+        classGroup: 'Kelas A',
+        studentCount: '45 Mahasiswa',
+        isOngoing: false,
+      ),
+      DosenScheduleItem(
+        time: '10:00 - 11:40 WIB',
+        courseTitle: 'Rekayasa Perangkat Lunak',
+        courseCode: 'RPL2401W',
+        room: 'Ruang R.201 • Gedung A',
+        classGroup: 'Kelas B',
+        studentCount: '38 Mahasiswa',
+        isOngoing: false,
+      ),
+    ],
+    'Selasa': [
+      DosenScheduleItem(
+        time: '08:00 - 09:40 WIB',
+        courseTitle: 'Fisika Lanjut & Komputasi',
+        courseCode: 'FIS2101W',
+        room: 'Ruang R.302 • Gedung B',
+        classGroup: 'Kelas Bersama',
+        studentCount: '48 Mahasiswa',
+        isOngoing: true,
+      ),
+      DosenScheduleItem(
+        time: '10:00 - 11:40 WIB',
+        courseTitle: 'Metode Numerik',
+        courseCode: 'TIK2610W',
+        room: 'Lab Komputasi 3',
+        classGroup: 'Kelas A',
+        studentCount: '42 Mahasiswa',
+        isOngoing: false,
+      ),
+      DosenScheduleItem(
+        time: '13:30 - 15:30 WIB',
+        courseTitle: 'Bimbingan Skripsi & Riset',
+        courseCode: 'TIK4001',
+        room: 'Ruang Dosen 204',
+        classGroup: 'Bimbingan',
+        studentCount: '6 Mahasiswa',
+        isOngoing: false,
+      ),
+    ],
+    'Rabu': [
+      DosenScheduleItem(
+        time: '08:00 - 10:30 WIB',
+        courseTitle: 'Kecerdasan Buatan',
+        courseCode: 'TIK3102W',
+        room: 'Lab AI & Data Science',
+        classGroup: 'Kelas Bersama',
+        studentCount: '50 Mahasiswa',
+        isOngoing: false,
+      ),
+      DosenScheduleItem(
+        time: '13:00 - 14:40 WIB',
+        courseTitle: 'Keamanan Siber & Kriptografi',
+        courseCode: 'TIK3201',
+        room: 'Ruang R.305 • Gedung C',
+        classGroup: 'Kelas Reguler',
+        studentCount: '35 Mahasiswa',
+        isOngoing: false,
+      ),
+    ],
+    'Kamis': [
+      DosenScheduleItem(
+        time: '09:00 - 11:30 WIB',
+        courseTitle: 'Desain Antarmuka Pengguna',
+        courseCode: 'DKV1204W',
+        room: 'Ruang Multimedia Lab',
+        classGroup: 'Kelas A',
+        studentCount: '40 Mahasiswa',
+        isOngoing: false,
+      ),
+      DosenScheduleItem(
+        time: '13:00 - 15:00 WIB',
+        courseTitle: 'Rapat Kurikulum Program Studi',
+        courseCode: 'PRODI-TI',
+        room: 'Ruang Rapat Dekanat Lantai 3',
+        classGroup: 'Internal Dosen',
+        studentCount: '15 Dosen',
+        isOngoing: false,
+      ),
+    ],
+    'Jumat': [
+      DosenScheduleItem(
+        time: '08:00 - 09:40 WIB',
+        courseTitle: 'Etika Profesi & Komunikasi',
+        courseCode: 'TIK1202',
+        room: 'Ruang R.102 • Gedung A',
+        classGroup: 'Kelas B',
+        studentCount: '44 Mahasiswa',
+        isOngoing: false,
+      ),
+      DosenScheduleItem(
+        time: '10:00 - 11:30 WIB',
+        courseTitle: 'Konsultasi Perwalian & KRS',
+        courseCode: 'WALI-AKD',
+        room: 'Ruang Dosen 204',
+        classGroup: 'Mahasiswa Bimbingan',
+        studentCount: '24 Mahasiswa',
+        isOngoing: false,
+      ),
+    ],
+    'Sabtu': [
+      DosenScheduleItem(
+        time: '09:00 - 12:00 WIB',
+        courseTitle: 'Pengabdian Masyarakat & Workshop',
+        courseCode: 'ABDIMAS',
+        room: 'Aula Utama Kampus 1',
+        classGroup: 'Umum & Mahasiswa',
+        studentCount: '120 Peserta',
+        isOngoing: false,
+      ),
+    ],
+  };
+  */
 
   Widget _buildHeader(BuildContext context) {
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: AppDimensions.screenMargin),
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        border: Border(
-          bottom: BorderSide(color: AppColors.border, width: 0.8),
-        ),
-      ),
-      child: Row(
-        children: [
-          const AppLogo(size: 32),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Jadwal Mengajar',
-                  style: AppTypography.h2.copyWith(fontSize: 16),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Universitas Wahid Hasyim',
-                  style: AppTypography.labelSm.copyWith(
-                    color: AppColors.primaryDark,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 10,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.calendar_month_rounded, color: AppColors.primaryDark),
-            tooltip: 'Pilih Tanggal / Kalender',
-            onPressed: _openDatePicker,
-          ),
-          IconButton(
-            icon: const Icon(Icons.notifications_none_rounded, size: 22, color: AppColors.textPrimary),
-            onPressed: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
-          ),
-          const SizedBox(width: 4),
-          const CircleAvatar(
-            radius: 16,
-            backgroundImage: NetworkImage('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'),
-          ),
-        ],
-      ),
+    return const AppTopBar(
+      title: 'Jadwal Mengajar',
+      subtitle: 'Universitas Wahid Hasyim',
+      useSafeArea: false,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    // Generate surrounding week dates around the active week
-    final monday = _selectedDate.subtract(Duration(days: _selectedDate.weekday - 1));
-    final weekDates = List.generate(6, (index) => monday.add(Duration(days: index)));
-
-    final dayName = _getDayName(_selectedDate.weekday);
-    final monthName = _getMonthName(_selectedDate.month);
+    final currentSchedules = _schedulesByDay[_selectedDay] ?? [];
 
     return Container(
       color: AppColors.background,
@@ -199,209 +207,186 @@ class _DosenScheduleScreenState extends State<DosenScheduleScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Semester Ganjil 2026/2027',
-                          style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary),
-                        ),
-                        Text(
-                          '$dayName, ${_selectedDate.day} $monthName ${_selectedDate.year}',
-                          style: AppTypography.labelLg.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Semester Ganjil 2026/2027',
+                            style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary),
                           ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Active Interactive DatePicker Button
-                  ElevatedButton.icon(
-                    onPressed: _openDatePicker,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primarySubtle,
-                      foregroundColor: AppColors.primaryDark,
-                      elevation: 0,
-                      minimumSize: const Size(0, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: AppDimensions.roundedFull,
-                      ),
-                    ),
-                    icon: const Icon(Icons.date_range_rounded, size: 16, color: AppColors.primaryDark),
-                    label: Text(
-                      'Kalender',
-                      style: AppTypography.labelSm.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: AppDimensions.spaceLg),
-
-              // ENLARGED HORIZONTAL DATE STRIP
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: Row(
-                  children: weekDates.map((date) {
-                    final isSelected = date.year == _selectedDate.year &&
-                        date.month == _selectedDate.month &&
-                        date.day == _selectedDate.day;
-                    final isToday = date.day == 8 && date.month == 9 && date.year == 2026;
-                    final shortDay = _getDayName(date.weekday).substring(0, 3).toUpperCase();
-                    final shortMonth = _getMonthName(date.month);
-
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _selectedDate = date),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          width: 66,
-                          height: 94,
-                          decoration: BoxDecoration(
-                            gradient: isSelected
-                                ? const LinearGradient(
-                                    colors: [Color(0xFF56C596), Color(0xFF2E8B57)],
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                  )
-                                : null,
-                            color: isSelected ? null : AppColors.surface,
-                            borderRadius: AppDimensions.roundedMd,
-                            border: Border.all(
-                              color: isSelected
-                                  ? Colors.transparent
-                                  : isToday
-                                      ? AppColors.primary
-                                      : AppColors.border,
-                              width: isToday && !isSelected ? 1.5 : 1.0,
+                          Text(
+                            'Jadwal Hari $_selectedDay',
+                            style: AppTypography.labelLg.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
                             ),
-                            boxShadow: isSelected
-                                ? const [
-                                    BoxShadow(
-                                      color: Color(0x3556C596),
-                                      blurRadius: 10,
-                                      offset: Offset(0, 4),
-                                    ),
-                                  ]
-                                : null,
                           ),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                        ],
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySubtle,
+                          borderRadius: AppDimensions.roundedFull,
+                        ),
+                        child: Text(
+                          '${currentSchedules.length} Mata Kuliah',
+                          style: AppTypography.labelSm.copyWith(
+                            color: AppColors.primaryDark,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: AppDimensions.spaceLg),
+
+                  // HORIZONTAL DAY SELECTION TABS (Senin - Sabtu)
+                  GestureDetector(
+                    onHorizontalDragEnd: (details) {
+                      final velocity = details.primaryVelocity ?? 0;
+                      if (velocity == 0) return;
+                      setState(() {
+                        final index = _days.indexOf(_selectedDay);
+                        final next = velocity < 0 ? index + 1 : index - 1;
+                        if (next >= 0 && next < _days.length) _selectedDay = _days[next];
+                      });
+                    },
+                    child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    child: Row(
+                      children: _days.map((day) {
+                        final isSelected = day == _selectedDay;
+                        final count = _schedulesByDay[day]?.length ?? 0;
+
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: InkWell(
+                            borderRadius: AppDimensions.roundedFull,
+                            onTap: () => setState(() => _selectedDay = day),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isSelected ? AppColors.primary : AppColors.surface,
+                                borderRadius: AppDimensions.roundedFull,
+                                border: Border.all(
+                                  color: isSelected ? AppColors.primary : AppColors.border,
+                                  width: isSelected ? 1.5 : 1.0,
+                                ),
+                                boxShadow: isSelected
+                                    ? const [
+                                        BoxShadow(
+                                          color: Color(0x2556C596),
+                                          blurRadius: 6,
+                                          offset: Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    shortDay,
+                                    day,
                                     style: AppTypography.labelSm.copyWith(
-                                      color: isSelected ? Colors.white.withAlpha(220) : AppColors.textSecondary,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${date.day}',
-                                    style: AppTypography.h1.copyWith(
                                       color: isSelected ? Colors.white : AppColors.textPrimary,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 22,
+                                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                                      fontSize: 12,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    shortMonth,
-                                    style: AppTypography.labelSm.copyWith(
-                                      color: isSelected ? Colors.white : AppColors.textSecondary,
-                                      fontSize: 10,
-                                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: isSelected ? Colors.white.withAlpha(50) : AppColors.surfaceSunken,
+                                      borderRadius: AppDimensions.roundedFull,
+                                    ),
+                                    child: Text(
+                                      '$count',
+                                      style: AppTypography.labelSm.copyWith(
+                                        color: isSelected ? Colors.white : AppColors.textSecondary,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
-                              if (isToday)
-                                Positioned(
-                                  top: 6,
-                                  child: Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: isSelected ? Colors.white : AppColors.primary,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ),
-                            ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    ),
+                  ),
+
+                  const SizedBox(height: AppDimensions.spaceLg),
+
+                  // Summary Banner
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySubtle,
+                      borderRadius: AppDimensions.roundedMd,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.school_rounded, color: AppColors.primaryDark, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${currentSchedules.length} Sesi Perkuliahan Terjadwal di Hari $_selectedDay',
+                            style: AppTypography.labelSm.copyWith(
+                              color: AppColors.primaryDark,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
+                      ],
+                    ),
+                  ),
 
-              const SizedBox(height: AppDimensions.space2Xl),
+                  const SizedBox(height: AppDimensions.spaceLg),
 
-              // Summary Banner
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.primarySubtle,
-                  borderRadius: AppDimensions.roundedMd,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.event_available_rounded, color: AppColors.primaryDark, size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '${_schedules.length} Sesi Terjadwal',
-                        style: AppTypography.labelMd.copyWith(
-                          color: AppColors.primaryDark,
-                          fontWeight: FontWeight.w700,
+                  // Schedule Timeline Cards
+                  if (currentSchedules.isEmpty)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        child: Column(
+                          children: [
+                            const Icon(Icons.event_busy_rounded, size: 48, color: AppColors.textTertiary),
+                            const SizedBox(height: 8),
+                            Text('Tidak ada jadwal di hari $_selectedDay', style: AppTypography.h2.copyWith(fontSize: 15)),
+                            const SizedBox(height: 4),
+                            Text('Dosen dapat memanfaatkan waktu untuk riset atau persiapan modul.', style: AppTypography.bodySm),
+                          ],
                         ),
                       ),
-                    ),
-                    Text(
-                      '$dayName, ${_selectedDate.day} $monthName ${_selectedDate.year}',
-                      style: AppTypography.bodySm.copyWith(color: AppColors.primaryDark, fontSize: 11, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
+                    )
+                  else
+                    for (int index = 0; index < currentSchedules.length; index++) ...[
+                      if (index > 0) const SizedBox(height: AppDimensions.spaceMd),
+                      _buildScheduleCard(context, currentSchedules[index]),
+                    ],
+
+                  const SizedBox(height: 100),
+                ],
               ),
-
-              const SizedBox(height: AppDimensions.spaceLg),
-
-              // Schedule Timeline Cards
-              for (int index = 0; index < _schedules.length; index++) ...[
-                if (index > 0) const SizedBox(height: AppDimensions.spaceMd),
-                _buildScheduleCard(context, _schedules[index]),
-              ],
-
-              const SizedBox(height: 100),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
-    ],
-  ),
-);
+    );
   }
 
   Widget _buildScheduleCard(BuildContext context, DosenScheduleItem item) {
@@ -409,14 +394,9 @@ class _DosenScheduleScreenState extends State<DosenScheduleScreen> {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: AppDimensions.roundedMd,
-        border: Border(
-          left: BorderSide(
-            color: item.isOngoing ? AppColors.primary : AppColors.primarySubtle,
-            width: 5,
-          ),
-          top: BorderSide(color: item.isOngoing ? AppColors.primary : AppColors.border, width: item.isOngoing ? 1.5 : 1.0),
-          right: BorderSide(color: item.isOngoing ? AppColors.primary : AppColors.border, width: item.isOngoing ? 1.5 : 1.0),
-          bottom: BorderSide(color: item.isOngoing ? AppColors.primary : AppColors.border, width: item.isOngoing ? 1.5 : 1.0),
+        border: Border.all(
+          color: item.isOngoing ? AppColors.primary : AppColors.border,
+          width: item.isOngoing ? 1.5 : 1.0,
         ),
         boxShadow: const [
           BoxShadow(

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/config/supabase_config.dart';
 import '../../core/models/course_model.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import 'dosen_courses_screen.dart';
 import 'dosen_dashboard_screen.dart';
@@ -22,14 +25,57 @@ class DosenHomeScreen extends StatefulWidget {
 
 class _DosenHomeScreenState extends State<DosenHomeScreen> {
   int _currentIndex = 0;
-  List<CourseModel> _dosenCourses = List.from(CourseModel.dummyList);
+  List<CourseModel> _dosenCourses = [];
+  RealtimeChannel? _coursesChannel;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
-    if (_dosenCourses.isEmpty) {
-      _dosenCourses = List.from(CourseModel.dummyList);
+    _subscribeRealtimeCourses();
+    _loadCourses();
+  }
+
+  void _subscribeRealtimeCourses() {
+    final client = SupabaseConfig.client;
+    if (client == null) return;
+    final channel = client.channel('dosen-home-courses-live');
+    channel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'courses',
+          callback: (_) {
+            if (mounted) _loadCourses();
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'profiles',
+          callback: (_) {
+            if (mounted) _loadCourses();
+          },
+        )
+        .subscribe();
+    _coursesChannel = channel;
+  }
+
+  @override
+  void dispose() {
+    final channel = _coursesChannel;
+    if (channel != null) {
+      SupabaseConfig.client?.removeChannel(channel);
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadCourses() async {
+    try {
+      final courses = await DatabaseService.instance.fetchCourses(onlyCurrentLecturer: true);
+      if (mounted) setState(() => _dosenCourses = courses);
+    } catch (_) {
+      // The locally bundled courses keep the development UI usable offline.
     }
   }
 
@@ -43,20 +89,22 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
     }
   }
 
-  void _navigateToAddCourse() async {
-    final result = await Navigator.of(context).pushNamed<CourseModel>(AppRoutes.createCourse);
-
-    if (result != null) {
-      setState(() {
-        _dosenCourses.insert(0, result);
-      });
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Mata kuliah "${result.title}" berhasil dibuat!'),
-          backgroundColor: const Color(0xFF10B981),
-        ),
+  void _addCourseToList(CourseModel result) {
+    setState(() {
+      final cleanCode = result.courseCode.trim().toUpperCase();
+      _dosenCourses.removeWhere(
+        (c) => c.courseCode.trim().toUpperCase() == cleanCode,
       );
+      _dosenCourses.insert(0, result);
+    });
+    _loadCourses();
+  }
+
+  void _navigateToAddCourse() async {
+    final result = await Navigator.of(context).pushNamed(AppRoutes.createCourse);
+
+    if (result != null && result is CourseModel) {
+      _addCourseToList(result);
     }
   }
 
@@ -72,14 +120,19 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
         onAddCourse: _navigateToAddCourse,
         courses: _dosenCourses,
         onTapSchedule: () => setState(() => _currentIndex = 1),
-        onTapCourses: () => setState(() => _currentIndex = 2),
+        onTapCourses: () {
+          setState(() => _currentIndex = 2);
+          _loadCourses();
+        },
+        onRefresh: _loadCourses,
       ),
-      const DosenScheduleScreen(),
+      DosenScheduleScreen(courses: _dosenCourses),
       DosenCoursesScreen(
         courses: _dosenCourses,
-        onAddCourse: _navigateToAddCourse,
+        onCourseAdded: _addCourseToList,
+        onRefresh: _loadCourses,
       ),
-      const DosenProfileScreen(),
+      DosenProfileScreen(courses: _dosenCourses),
     ];
 
     return PopScope(
@@ -94,6 +147,7 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
+        floatingActionButton: null,
         body: SafeArea(
           bottom: false,
           child: IndexedStack(
@@ -174,6 +228,9 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
           setState(() {
             _currentIndex = index;
           });
+          if (index == 0 || index == 2) {
+            _loadCourses();
+          }
         },
         child: SizedBox(
           height: double.infinity,

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/theme.dart';
-import '../common/app_logo.dart';
+import '../common/app_top_bar.dart';
 
 class HomeHeader extends StatelessWidget {
   final String studentName;
   final ValueChanged<String>? onSearchChanged;
   final VoidCallback? onNotificationTap;
+  final VoidCallback? onChatbotTap;
   final VoidCallback? onSearchTap;
   final bool readOnlySearch;
 
@@ -14,6 +15,7 @@ class HomeHeader extends StatelessWidget {
     this.studentName = 'Arya Pratama',
     this.onSearchChanged,
     this.onNotificationTap,
+    this.onChatbotTap,
     this.onSearchTap,
     this.readOnlySearch = false,
   });
@@ -28,57 +30,14 @@ class HomeHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Navbar: Brand App Name + Notification Bell
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  const AppLogo(size: 38),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'E-Learning Kampus',
-                        style: AppTypography.labelLg.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                          fontSize: 16,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        'Universitas Wahid Hasyim',
-                        style: AppTypography.labelSm.copyWith(
-                          color: AppColors.primaryDark,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(19),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: IconButton(
-                  icon: const Icon(
-                    Icons.notifications_none_rounded,
-                    size: 20,
-                    color: AppColors.textPrimary,
-                  ),
-                  onPressed: onNotificationTap,
-                ),
-              ),
-            ],
+          // Unified Top Navbar Component
+          AppTopBar(
+            useSafeArea: false,
+            showBottomBorder: false,
+            padding: EdgeInsets.zero,
+            backgroundColor: Colors.transparent,
+            onChatbotTap: onChatbotTap,
+            onNotificationTap: onNotificationTap,
           ),
 
           const SizedBox(height: AppDimensions.spaceLg),
@@ -125,7 +84,10 @@ class HomeHeader extends StatelessWidget {
               ),
               fillColor: AppColors.surface,
               filled: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
               border: const OutlineInputBorder(
                 borderRadius: AppDimensions.roundedSm,
                 borderSide: BorderSide.none,

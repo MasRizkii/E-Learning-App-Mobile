@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../core/config/supabase_config.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/services/auth_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_logo.dart';
 
@@ -12,11 +14,22 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _identifierController = TextEditingController(text: 'jordan@universitas.ac.id');
-  final _passwordController = TextEditingController(text: 'password123');
+  final _identifierController = TextEditingController();
+  final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
   bool _isLoading = false;
+
+  void _showLoginError(String message) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Login gagal'),
+        content: Text(message),
+        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Mengerti'))],
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -28,30 +41,36 @@ class _LoginScreenState extends State<LoginScreen> {
   void _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
 
+    if (SupabaseConfig.client == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Supabase belum dikonfigurasi. Jalankan aplikasi dengan SUPABASE_URL dan SUPABASE_ANON_KEY.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
 
-    // Simulate snappy network auth
-    await Future.delayed(const Duration(milliseconds: 600));
-
-    if (!mounted) return;
-    setState(() => _isLoading = false);
-
-    final identifier = _identifierController.text.trim().toLowerCase();
-    final isDosen = identifier.contains('dosen') ||
-        identifier.contains('@kampus.ac.id') ||
-        identifier.startsWith('nip') ||
-        identifier.startsWith('nidn');
-
-    if (isDosen) {
+    try {
+      final profile = await AuthService.instance.signIn(
+        email: _identifierController.text,
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil(
-        AppRoutes.dosenHome,
+        profile.isDosen ? AppRoutes.dosenHome : AppRoutes.mainNavigation,
         (route) => false,
       );
-    } else {
-      Navigator.of(context).pushNamedAndRemoveUntil(
-        AppRoutes.mainNavigation,
-        (route) => false,
-      );
+    } on StateError catch (error) {
+      if (!mounted) return;
+      _showLoginError(error.message.toString());
+    } catch (_) {
+      if (!mounted) return;
+      _showLoginError('Email atau kata sandi tidak valid. Silakan coba lagi.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -63,7 +82,9 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Center(
           child: SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: AppDimensions.screenMargin),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimensions.screenMargin,
+            ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 400),
               child: Form(
@@ -76,7 +97,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
                     // Top Decorative Focus Badge
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.surface,
                         borderRadius: AppDimensions.roundedFull,
@@ -196,7 +220,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               onTap: () {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
-                                    content: Text('Silakan hubungi helpdesk TI kampus untuk reset password.'),
+                                    content: Text(
+                                      'Silakan hubungi helpdesk TI kampus untuk reset password.',
+                                    ),
                                   ),
                                 );
                               },
@@ -260,33 +286,33 @@ class _LoginScreenState extends State<LoginScreen> {
                             borderRadius: AppDimensions.roundedSm,
                           ),
                         ),
-                      child: _isLoading
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Masuk',
-                                  style: AppTypography.labelLg.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                const Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 18,
+                        child: _isLoading
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
                                   color: Colors.white,
                                 ),
-                              ],
-                            ),
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'Masuk',
+                                    style: AppTypography.labelLg.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
+                                ],
+                              ),
                       ),
                     ),
 
@@ -297,13 +323,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       onPressed: () {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Akun otomatis aktif sesuai data SIKADU UNWAHAS. Hubungi Helpdesk TI jika bermasalah.'),
+                            content: Text(
+                              'Akun otomatis aktif sesuai data SIKADU UNWAHAS. Hubungi Helpdesk TI jika bermasalah.',
+                            ),
                           ),
                         );
                       },
                       style: TextButton.styleFrom(
                         backgroundColor: AppColors.surface,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
                         shape: const RoundedRectangleBorder(
                           borderRadius: AppDimensions.roundedFull,
                         ),
@@ -322,90 +353,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
 
                     const SizedBox(height: AppDimensions.spaceLg),
-
-                    // Quick Login Mode Dev
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: AppDimensions.roundedMd,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Column(
-                        children: [
-                          Text(
-                            'QUICK LOGIN (MODE DEV)',
-                            style: AppTypography.labelSm.copyWith(
-                              color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 10,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pushNamedAndRemoveUntil(
-                                      AppRoutes.mainNavigation,
-                                      (route) => false,
-                                    );
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 36),
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                                    side: const BorderSide(color: AppColors.primary, width: 1.2),
-                                    shape: const RoundedRectangleBorder(
-                                      borderRadius: AppDimensions.roundedSm,
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.school_outlined, size: 15, color: AppColors.primary),
-                                  label: Text(
-                                    'Dev: Login Mahasiswa',
-                                    style: AppTypography.labelSm.copyWith(
-                                      color: AppColors.primary,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pushNamedAndRemoveUntil(
-                                      AppRoutes.dosenHome,
-                                      (route) => false,
-                                    );
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 36),
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                                    side: const BorderSide(color: AppColors.textPrimary, width: 1.2),
-                                    shape: const RoundedRectangleBorder(
-                                      borderRadius: AppDimensions.roundedSm,
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.badge_outlined, size: 15, color: AppColors.textPrimary),
-                                  label: Text(
-                                    'Dev: Login Dosen',
-                                    style: AppTypography.labelSm.copyWith(
-                                      color: AppColors.textPrimary,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
 
                     const SizedBox(height: AppDimensions.spaceLg),
                   ],

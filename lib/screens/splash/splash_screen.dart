@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_logo.dart';
 
@@ -30,10 +32,19 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     );
 
     // 2-second delay before navigating to Login
-    _navigationTimer = Timer(const Duration(seconds: 2), () {
+    _navigationTimer = Timer(const Duration(seconds: 2), () async {
+      dynamic profile;
+      try {
+        profile = await AuthService.instance.currentProfile();
+        if (profile != null) {
+          await DatabaseService.instance.reloadForCurrentUser();
+        }
+      } catch (_) {}
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil(
-        AppRoutes.login,
+        profile == null
+            ? AppRoutes.login
+            : (profile.isDosen ? AppRoutes.dosenHome : AppRoutes.mainNavigation),
         (route) => false,
       );
     });

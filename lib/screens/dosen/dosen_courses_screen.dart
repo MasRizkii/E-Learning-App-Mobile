@@ -1,18 +1,25 @@
 import 'package:flutter/material.dart';
 import '../../core/models/course_model.dart';
+import '../../core/models/syllabus_model.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
-import '../../widgets/common/app_logo.dart';
 import '../../widgets/common/app_network_image.dart';
+import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/status_popup.dart';
 
 class DosenCoursesScreen extends StatefulWidget {
   final List<CourseModel> courses;
-  final VoidCallback onAddCourse;
+  final VoidCallback? onAddCourse;
+  final ValueChanged<CourseModel>? onCourseAdded;
+  final Future<void> Function()? onRefresh;
 
   const DosenCoursesScreen({
     super.key,
     this.courses = const [],
-    required this.onAddCourse,
+    this.onAddCourse,
+    this.onCourseAdded,
+    this.onRefresh,
   });
 
   @override
@@ -29,8 +36,7 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
     super.dispose();
   }
 
-  List<CourseModel> get _activeCourses =>
-      widget.courses.isNotEmpty ? widget.courses : CourseModel.dummyList;
+  List<CourseModel> get _activeCourses => widget.courses;
 
   List<CourseModel> get _filteredCourses {
     final list = _activeCourses;
@@ -43,48 +49,49 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
     }).toList();
   }
 
+  Future<void> _addMaterial(CourseModel course) async {
+    final result = await Navigator.of(context).pushNamed(
+      AppRoutes.createMaterial,
+      arguments: {'courseName': course.title, 'courseCode': course.code},
+    );
+    if (result is! SyllabusModel || !mounted) return;
+    try {
+      await DatabaseService.instance.saveCourseMaterial(
+        courseCode: course.code,
+        courseTitle: course.title,
+        material: result,
+      );
+      await DatabaseService.instance.refreshMaterials();
+      if (!mounted) return;
+      await showAppStatusPopup(
+        context: context,
+        title: 'Materi Tersimpan',
+        message: 'Materi "${result.title}" berhasil disimpan.',
+        type: AppStatusPopupType.success,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      await showAppStatusPopup(
+        context: context,
+        title: 'Gagal Menyimpan Materi',
+        message: 'Materi gagal disimpan: $error',
+        type: AppStatusPopupType.error,
+      );
+    }
+  }
+
+  Future<void> _handleCreateCourse() async {
+    final result = await Navigator.of(context).pushNamed(AppRoutes.createCourse);
+    if (result is CourseModel && mounted) {
+      widget.onCourseAdded?.call(result);
+    }
+  }
+
   Widget _buildHeader(BuildContext context) {
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: AppDimensions.screenMargin),
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        border: Border(
-          bottom: BorderSide(color: AppColors.border, width: 0.8),
-        ),
-      ),
-      child: Row(
-        children: [
-          const AppLogo(size: 32),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Mata Kuliah Diampu',
-                  style: AppTypography.h2.copyWith(fontSize: 16),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Universitas Wahid Hasyim',
-                  style: AppTypography.labelSm.copyWith(
-                    color: AppColors.primaryDark,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 10,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.notifications_none_rounded, size: 22, color: AppColors.textPrimary),
-            onPressed: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
-          ),
-        ],
-      ),
+    return const AppTopBar(
+      title: 'Mata Kuliah Diampu',
+      subtitle: 'Universitas Wahid Hasyim',
+      useSafeArea: false,
     );
   }
 
@@ -92,20 +99,24 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
   Widget build(BuildContext context) {
     final filtered = _filteredCourses;
 
-    return Container(
+    return Material(
       color: AppColors.surface,
-      width: double.infinity,
-      height: double.infinity,
-      child: Column(
+      child: SizedBox.expand(
+        child: Column(
         children: [
           _buildHeader(context),
           Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppDimensions.screenMargin,
-                vertical: AppDimensions.spaceMd,
-              ),
+            child: RefreshIndicator(
+              onRefresh: widget.onRefresh ?? () async {},
+              color: AppColors.primary,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppDimensions.screenMargin,
+                  vertical: AppDimensions.spaceMd,
+                ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -160,7 +171,7 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                   color: Colors.transparent,
                   child: InkWell(
                     borderRadius: AppDimensions.roundedLg,
-                    onTap: widget.onAddCourse,
+                    onTap: _handleCreateCourse,
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Row(
@@ -243,6 +254,21 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                       ),
                     ],
                   ),
+                  TextButton.icon(
+                    onPressed: _handleCreateCourse,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: const Size(0, 32),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 16, color: AppColors.primary),
+                    label: Text(
+                      'Buka Kelas',
+                      style: AppTypography.labelSm.copyWith(
+                        color: AppColors.primaryDark,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 ],
               ),
 
@@ -264,7 +290,17 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                       const SizedBox(height: 12),
                       Text('Tidak ada mata kuliah', style: AppTypography.h2.copyWith(fontSize: 16)),
                       const SizedBox(height: 4),
-                      Text('Tekan tombol hijau di atas untuk menambahkan kelas baru.', style: AppTypography.bodySm),
+                      Text('Tekan tombol di bawah untuk menambahkan kelas baru.', style: AppTypography.bodySm),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        onPressed: _handleCreateCourse,
+                        icon: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
+                        label: const Text('Tambah Mata Kuliah Baru', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          minimumSize: const Size(0, 40),
+                        ),
+                      ),
                     ],
                   ),
                 )
@@ -278,11 +314,13 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
             ],
           ),
         ),
+            ),
       ),
-    ],
-  ),
-);
-  }
+        ],
+      ),
+    ),
+  );
+}
 
   Widget _buildCourseCard(BuildContext context, CourseModel course) {
     return Container(
@@ -302,16 +340,18 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: () {
-            Navigator.of(context).pushNamed(
+          onTap: () async {
+            await Navigator.of(context).pushNamed(
               AppRoutes.dosenCourseDetail,
               arguments: {
                 'courseName': course.title,
                 'courseCode': course.code,
                 'sks': course.sks,
                 'imageUrl': course.imageUrl,
+                'studentCount': course.studentCount,
               },
             );
+            await widget.onRefresh?.call();
           },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,7 +393,7 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          '• Semester Ganjil',
+                          '• ${course.programStudi}',
                           style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary),
                         ),
                       ],
@@ -373,7 +413,7 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                           children: [
                             const Icon(Icons.people_outline_rounded, size: 14, color: AppColors.textSecondary),
                             const SizedBox(width: 4),
-                            Text('42 Mahasiswa', style: AppTypography.bodySm.copyWith(fontSize: 12)),
+                            Text('${course.studentCount} Mahasiswa', style: AppTypography.bodySm.copyWith(fontSize: 12)),
                           ],
                         ),
                         Row(
@@ -391,15 +431,7 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                       children: [
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.of(context).pushNamed(
-                                AppRoutes.createMaterial,
-                                arguments: {
-                                  'courseName': course.title,
-                                  'courseCode': course.code,
-                                },
-                              );
-                            },
+                            onPressed: () => _addMaterial(course),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primarySubtle,
                               foregroundColor: AppColors.primaryDark,
@@ -423,16 +455,18 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                         ),
                         const SizedBox(width: 8),
                         OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).pushNamed(
+                          onPressed: () async {
+                            await Navigator.of(context).pushNamed(
                               AppRoutes.dosenCourseDetail,
                               arguments: {
                                 'courseName': course.title,
                                 'courseCode': course.code,
                                 'sks': course.sks,
                                 'imageUrl': course.imageUrl,
+                                'studentCount': course.studentCount,
                               },
                             );
+                            await widget.onRefresh?.call();
                           },
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size(0, 36),

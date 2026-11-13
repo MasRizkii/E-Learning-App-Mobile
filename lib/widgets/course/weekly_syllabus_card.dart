@@ -5,11 +5,13 @@ import '../common/status_badge.dart';
 
 class WeeklySyllabusCard extends StatelessWidget {
   final SyllabusModel syllabus;
+  final bool? isSubmittedOverride;
   final VoidCallback? onTap;
 
   const WeeklySyllabusCard({
     super.key,
     required this.syllabus,
+    this.isSubmittedOverride,
     this.onTap,
   });
 
@@ -17,17 +19,24 @@ class WeeklySyllabusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLocked = syllabus.isLocked;
 
+    final bool isCompleted = syllabus.status == SyllabusStatus.completed ||
+        (isSubmittedOverride ?? false);
+
     Widget badge;
-    switch (syllabus.status) {
-      case SyllabusStatus.completed:
+    if (isLocked) {
+      badge = const StatusBadge(label: 'Terkunci', variant: BadgeVariant.neutral);
+    } else if (syllabus.hasAssignment) {
+      if (isCompleted) {
         badge = const StatusBadge(label: 'Selesai', variant: BadgeVariant.success);
-        break;
-      case SyllabusStatus.active:
+      } else {
         badge = const StatusBadge(label: 'Tugas Aktif', variant: BadgeVariant.warning);
-        break;
-      case SyllabusStatus.locked:
-        badge = const StatusBadge(label: 'Terkunci', variant: BadgeVariant.neutral);
-        break;
+      }
+    } else {
+      if (syllabus.status == SyllabusStatus.completed) {
+        badge = const StatusBadge(label: 'Selesai', variant: BadgeVariant.success);
+      } else {
+        badge = const StatusBadge(label: 'Materi Kuliah', variant: BadgeVariant.primary);
+      }
     }
 
     return Opacity(

@@ -1,56 +1,121 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../core/config/supabase_config.dart';
+import '../../core/models/course_enrollment_model.dart';
+import '../../core/models/submission_model.dart';
+import '../../core/models/user_model.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
+import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/logout_dialog.dart';
 import '../../widgets/profile/profile_menu_item.dart';
 import '../../widgets/profile/profile_stat_card.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  String? _avatarUrl;
+  UserModel? _profile;
+  int? _activeCourseCount;
+  int? _totalSks;
+  int? _completedTaskCount;
+  StreamSubscription<List<CourseEnrollmentModel>>? _enrollmentsSubscription;
+  StreamSubscription<List<SubmissionModel>>? _submissionsSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _profile = AuthService.instance.cachedProfile;
+    _avatarUrl = AuthService.instance.resolveAvatarUrl(_profile?.avatarUrl);
+    AuthService.instance.profileNotifier.addListener(_onProfileChanged);
+    _enrollmentsSubscription = DatabaseService.instance.enrollmentsStream.listen((enrollments) {
+      _loadStatsOnly(enrollmentsOverride: enrollments);
+    });
+    _submissionsSubscription = DatabaseService.instance.submissionsStream.listen((_) {
+      _loadStatsOnly();
+    });
+    _loadProfileData();
+  }
+
+  void _onProfileChanged() {
+    if (!mounted) return;
+    final updated = AuthService.instance.profileNotifier.value;
+    final resolvedAvatar = AuthService.instance.resolveAvatarUrl(updated?.avatarUrl);
+    setState(() {
+      _profile = updated;
+      if (resolvedAvatar != null) {
+        _avatarUrl = resolvedAvatar;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    AuthService.instance.profileNotifier.removeListener(_onProfileChanged);
+    _enrollmentsSubscription?.cancel();
+    _submissionsSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadStatsOnly({
+    List<CourseEnrollmentModel>? enrollmentsOverride,
+  }) async {
+    final client = SupabaseConfig.client;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) return;
+    try {
+      final enrolledCourses = await DatabaseService.instance.resolveEnrolledCourses(
+        enrollmentsOverride ?? DatabaseService.instance.currentEnrollments,
+      );
+      final totalSks = enrolledCourses.fold<int>(0, (sum, c) => sum + c.sksValue);
+      final mySubs = DatabaseService.instance.currentSubmissions.where((s) => s.isOwnedBy(user.id)).length;
+      if (mounted) {
+        setState(() {
+          _activeCourseCount = enrolledCourses.length;
+          _totalSks = totalSks;
+          _completedTaskCount = mySubs;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadProfileData({bool forceRefreshProfile = false}) async {
+    final client = SupabaseConfig.client;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) return;
+    try {
+      final profile = await AuthService.instance.currentProfile(forceRefresh: forceRefreshProfile);
+      final enrolledCourses = await DatabaseService.instance.fetchMyEnrolledCourses();
+      final totalSks = enrolledCourses.fold<int>(0, (sum, c) => sum + c.sksValue);
+      final mySubs = DatabaseService.instance.currentSubmissions.where((s) => s.isOwnedBy(user.id)).length;
+      final resolvedAvatar = AuthService.instance.resolveAvatarUrl(profile?.avatarUrl);
+      if (mounted) {
+        setState(() {
+          _profile = profile;
+          _activeCourseCount = enrolledCourses.length;
+          _totalSks = totalSks;
+          _completedTaskCount = mySubs;
+          if (resolvedAvatar != null) _avatarUrl = resolvedAvatar;
+        });
+      }
+    } catch (_) {
+      // Fallback defaults remain available when storage or profile query fails.
+    }
+  }
+
   void _showLogoutDialog(BuildContext context) {
-    showDialog(
+    showLogoutConfirmationDialog(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          backgroundColor: AppColors.background,
-          shape: const RoundedRectangleBorder(
-            borderRadius: AppDimensions.roundedLg,
-          ),
-          title: Text('Keluar dari Akun', style: AppTypography.h2),
-          content: Text(
-            'Apakah Anda yakin ingin keluar dari akun Anda?',
-            style: AppTypography.bodyMd,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(
-                'Batal',
-                style: AppTypography.labelMd.copyWith(color: AppColors.textSecondary),
-              ),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                Navigator.of(context).pushNamedAndRemoveUntil(
-                  AppRoutes.login,
-                  (route) => false,
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.error,
-                minimumSize: const Size(90, 38),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-              ),
-              child: Text(
-                'Keluar',
-                style: AppTypography.labelMd.copyWith(color: Colors.white),
-              ),
-            ),
-          ],
-        );
-      },
+      title: 'Keluar dari Akun',
+      message: 'Apakah Anda yakin ingin keluar dari akun Anda?',
     );
   }
 
@@ -58,9 +123,9 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: Text('Profil Mahasiswa', style: AppTypography.h2),
-        automaticallyImplyLeading: false,
+      appBar: const AppTopBar(
+        title: 'Profil Mahasiswa',
+        subtitle: 'Universitas Wahid Hasyim',
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -82,9 +147,9 @@ class ProfileScreen extends StatelessWidget {
                           shape: BoxShape.circle,
                           border: Border.all(color: AppColors.surface, width: 3),
                         ),
-                        child: const ClipOval(
+                        child: ClipOval(
                           child: AppNetworkImage(
-                            imageUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
+                            imageUrl: _avatarUrl ?? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
                             fit: BoxFit.cover,
                             placeholderIcon: Icons.person_rounded,
                           ),
@@ -110,9 +175,28 @@ class ProfileScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text('Jordan Pratama', style: AppTypography.h1.copyWith(fontSize: 22)),
+                  Text(
+                    (_profile?.namaLengkap.isNotEmpty ?? false)
+                        ? _profile!.namaLengkap
+                        : (SupabaseConfig.client == null ? 'Jordan Pratama' : 'Mahasiswa UNWAHAS'),
+                    style: AppTypography.h1.copyWith(fontSize: 22),
+                  ),
                   const SizedBox(height: 4),
-                  Text('NIM: TIK2023001 • jordan@universitas.ac.id', style: AppTypography.bodySm),
+                  Builder(builder: (context) {
+                    final authEmail = SupabaseConfig.client?.auth.currentUser?.email?.trim();
+                    final effectiveEmail = (authEmail != null && authEmail.isNotEmpty)
+                        ? authEmail
+                        : ((_profile?.email.isNotEmpty ?? false)
+                            ? _profile!.email
+                            : (SupabaseConfig.client == null ? 'jordan@universitas.ac.id' : '-'));
+                    final effectiveNim = (_profile?.identifierId.isNotEmpty ?? false)
+                        ? _profile!.identifierId
+                        : (SupabaseConfig.client == null ? 'TIK2023001' : '-');
+                    return Text(
+                      'NIM: $effectiveNim • $effectiveEmail',
+                      style: AppTypography.bodySm,
+                    );
+                  }),
                   const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -126,7 +210,9 @@ class ProfileScreen extends StatelessWidget {
                         const Icon(Icons.school_rounded, size: 15, color: AppColors.primaryDark),
                         const SizedBox(width: 6),
                         Text(
-                          'Teknik Informatika',
+                          (_profile?.programStudi.isNotEmpty ?? false)
+                              ? _profile!.programStudi
+                              : 'Teknik Informatika',
                           style: AppTypography.labelSm.copyWith(
                             color: AppColors.primaryDark,
                             fontWeight: FontWeight.w700,
@@ -147,11 +233,13 @@ class ProfileScreen extends StatelessWidget {
                 Expanded(
                   child: ProfileStatCard(
                     icon: Icons.auto_stories_rounded,
-                    badgeText: 'KRS Aktif',
+                    badgeText: (_activeCourseCount != null && _activeCourseCount! > 0)
+                        ? 'KRS Aktif (${_activeCourseCount!} Matkul)'
+                        : 'KRS Aktif',
                     badgeBg: AppColors.primarySubtle,
                     badgeFg: AppColors.primaryDark,
-                    statValue: '6',
-                    statLabel: 'Mata Kuliah Aktif',
+                    statValue: '${_totalSks ?? (SupabaseConfig.client == null ? 6 : 0)}',
+                    statLabel: 'Total KRS',
                   ),
                 ),
                 const SizedBox(width: AppDimensions.spaceMd),
@@ -159,10 +247,10 @@ class ProfileScreen extends StatelessWidget {
                   child: ProfileStatCard(
                     icon: Icons.task_alt_rounded,
                     iconColor: AppColors.success,
-                    badgeText: '94% Selesai',
+                    badgeText: (_completedTaskCount ?? 0) > 0 ? 'Terkumpul' : 'Aktif',
                     badgeBg: AppColors.successBg,
                     badgeFg: AppColors.successText,
-                    statValue: '14',
+                    statValue: '${_completedTaskCount ?? (SupabaseConfig.client == null ? 14 : 0)}',
                     statLabel: 'Tugas Selesai',
                   ),
                 ),
@@ -186,8 +274,9 @@ class ProfileScreen extends StatelessWidget {
                     iconBg: AppColors.primarySubtle,
                     iconColor: AppColors.primaryDark,
                     title: 'Edit Profil',
-                    onTap: () {
-                      Navigator.of(context).pushNamed(AppRoutes.editProfile);
+                    onTap: () async {
+                      final changed = await Navigator.of(context).pushNamed(AppRoutes.editProfile);
+                      if (changed == true) _loadProfileData(forceRefreshProfile: true);
                     },
                   ),
                   const Divider(indent: 52, endIndent: 16),
@@ -196,21 +285,6 @@ class ProfileScreen extends StatelessWidget {
                     iconBg: AppColors.surfaceSunken,
                     iconColor: AppColors.textPrimary,
                     title: 'Notifikasi',
-                    trailing: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.errorBg,
-                        borderRadius: AppDimensions.roundedFull,
-                      ),
-                      child: Text(
-                        '3 Baru',
-                        style: AppTypography.labelSm.copyWith(
-                          color: AppColors.errorText,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ),
                     onTap: () {
                       Navigator.of(context).pushNamed(AppRoutes.notifications);
                     },

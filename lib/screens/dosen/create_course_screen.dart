@@ -1,8 +1,13 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../../core/models/course_model.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
-import '../../widgets/common/app_logo.dart';
-import '../../widgets/common/app_network_image.dart';
+import '../../core/utils/picked_file_bytes.dart';
+import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/status_popup.dart';
 
 class CreateCourseScreen extends StatefulWidget {
   const CreateCourseScreen({super.key});
@@ -23,16 +28,15 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
   final _enrollmentKeyController = TextEditingController();
 
   int _selectedSks = 3;
-  bool _obscureEnrollmentKey = true;
+  bool _obscureEnrollmentKey = false;
+  String _selectedDay = 'Senin';
+  final _scheduleTimeController = TextEditingController(text: '08:00 - 10:30 WIB');
+  final _roomController = TextEditingController();
 
-  String _selectedBanner = 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&auto=format&fit=crop&q=80';
-
-  final List<String> _bannerPresets = const [
-    'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&auto=format&fit=crop&q=80',
-    'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=800&auto=format&fit=crop&q=80',
-    'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&auto=format&fit=crop&q=80',
-    'https://images.unsplash.com/photo-1509228468518-180dd4864904?w=800&auto=format&fit=crop&q=80',
-  ];
+  Uint8List? _selectedBannerBytes;
+  String? _selectedBannerFileName;
+  String? _bannerError;
+  bool _isSaving = false;
 
   @override
   void dispose() {
@@ -41,65 +45,187 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
     _titleController.dispose();
     _descController.dispose();
     _enrollmentKeyController.dispose();
+    _scheduleTimeController.dispose();
+    _roomController.dispose();
     super.dispose();
   }
 
-  void _handleSave() {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _pickHeaderPhoto() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['png', 'jpg', 'jpeg'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
 
-    final newCourse = CourseModel(
-      id: _codeController.text.trim().toUpperCase(),
-      title: _titleController.text.trim(),
-      code: _codeController.text.trim().toUpperCase(),
-      lecturer: 'Dr. Budi Utomo',
-      sks: '$_selectedSks SKS',
-      imageUrl: _selectedBanner,
-      scheduleTime: 'Senin, 08:00 - 10:30 WIB',
-    );
+      final file = result.files.first;
+      final bytes = await readPickedFileBytes(file);
+      if (bytes == null) {
+        if (!mounted) return;
+        const msg = 'Data foto header tidak terbaca. Silakan pilih ulang berkas PNG, JPG, atau JPEG.';
+        setState(() => _bannerError = msg);
+        await showAppStatusPopup(
+          context: context,
+          title: 'Foto Header Tidak Terbaca',
+          message: msg,
+          type: AppStatusPopupType.error,
+        );
+        return;
+      }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Mata kuliah "${newCourse.title}" berhasil dibuat!'),
-        backgroundColor: const Color(0xFF10B981),
-      ),
-    );
+      DatabaseService.validateCourseHeaderFile(bytes, file.name);
+      if (!mounted) return;
 
-    Navigator.of(context).pop(newCourse);
+      setState(() {
+        _selectedBannerBytes = bytes;
+        _selectedBannerFileName = file.name;
+        _bannerError = null;
+      });
+    } on ArgumentError catch (e) {
+      if (!mounted) return;
+      final message = e.message?.toString() ?? 'Format foto header wajib PNG, JPG, atau JPEG.';
+      setState(() => _bannerError = message);
+      await showAppStatusPopup(
+        context: context,
+        title: 'Format Foto Tidak Sesuai',
+        message: message,
+        type: AppStatusPopupType.error,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final message = 'Gagal memilih foto header: $e';
+      setState(() => _bannerError = message);
+      await showAppStatusPopup(
+        context: context,
+        title: 'Gagal Memilih Foto',
+        message: message,
+        type: AppStatusPopupType.error,
+      );
+    }
+  }
+
+  List<String> _collectMissingRequiredFields() {
+    final missing = <String>[];
+    if (_roomController.text.trim().isEmpty) {
+      missing.add('Ruangan Kelas');
+    }
+    if (_selectedBannerBytes == null || _selectedBannerFileName == null) {
+      missing.add('Foto Header Kursus');
+    }
+    if (_prodiController.text.trim().isEmpty) {
+      missing.add('Kode Program Studi');
+    }
+    if (_codeController.text.trim().length < 4) {
+      missing.add('Kode Mata Kuliah (min. 4 karakter)');
+    }
+    if (_titleController.text.trim().isEmpty) {
+      missing.add('Nama Mata Kuliah');
+    }
+    if (_scheduleTimeController.text.trim().isEmpty) {
+      missing.add('Jam Perkuliahan');
+    }
+    return missing;
+  }
+
+  Future<void> _handleSave() async {
+    if (_isSaving) return;
+    final missing = _collectMissingRequiredFields();
+    final formValid = _formKey.currentState?.validate() ?? false;
+    if (!formValid || missing.isNotEmpty) {
+      if (_selectedBannerBytes == null || _selectedBannerFileName == null) {
+        setState(
+          () => _bannerError = 'Foto header kursus wajib diunggah (format PNG, JPG, atau JPEG).',
+        );
+      }
+      final detail = missing.isNotEmpty
+          ? 'Kolom berikut wajib diisi terlebih dahulu:\n• ${missing.join('\n• ')}'
+          : 'Lengkapi seluruh kolom mata kuliah yang wajib diisi.';
+      await showAppStatusPopup(
+        context: context,
+        title: 'Kolom Wajib Belum Diisi',
+        message: detail,
+        type: AppStatusPopupType.warning,
+      );
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _bannerError = null;
+    });
+
+    try {
+      final headerUrl = await DatabaseService.instance.uploadCourseHeaderImage(
+        courseCode: _codeController.text,
+        fileBytes: _selectedBannerBytes!,
+        fileName: _selectedBannerFileName!,
+      );
+      final profile = AuthService.instance.cachedProfile ?? await AuthService.instance.currentProfile();
+
+      final newCourse = await DatabaseService.instance.createCourse(
+        code: _codeController.text,
+        title: _titleController.text,
+        sks: _selectedSks,
+        imageUrl: headerUrl,
+        description: _descController.text,
+        programStudi: _prodiController.text,
+        scheduleDay: _selectedDay,
+        scheduleTime: _scheduleTimeController.text.trim(),
+        room: _roomController.text.trim(),
+        requiresEnrollment: _enrollmentKeyController.text.trim().isNotEmpty,
+        enrollmentKey: _enrollmentKeyController.text.trim(),
+        lecturerName: profile?.namaLengkap,
+      );
+
+      if (!mounted) return;
+      await showAppStatusPopup(
+        context: context,
+        title: 'Mata Kuliah Berhasil Dibuat',
+        message: 'Mata kuliah "${newCourse.title}" (${newCourse.courseCode}) berhasil dibuat!',
+        type: AppStatusPopupType.success,
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pop(newCourse);
+    } catch (e) {
+      if (!mounted) return;
+      final errStr = e.toString();
+      final isDuplicateCode = errStr.toLowerCase().contains('sudah digunakan') ||
+          errStr.toLowerCase().contains('duplicate') ||
+          errStr.contains('23505');
+      if (isDuplicateCode) {
+        await showAppStatusPopup(
+          context: context,
+          title: 'Kode Mata Kuliah Sudah Digunakan',
+          message:
+              'Kode mata kuliah "${_codeController.text.trim().toUpperCase()}" sudah digunakan pada kursus lain. Silakan gunakan kode mata kuliah yang berbeda.',
+          type: AppStatusPopupType.error,
+        );
+      } else {
+        await showAppStatusPopup(
+          context: context,
+          title: 'Gagal Membuat Kursus',
+          message: 'Gagal membuat kursus: $e',
+          type: AppStatusPopupType.error,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: AppColors.textPrimary),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Row(
-          children: [
-            const AppLogo(size: 28),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Buat Kursus Baru',
-                style: AppTypography.h2.copyWith(fontSize: 17),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: AppDimensions.screenMargin),
-            child: CircleAvatar(
-              radius: 17,
-              backgroundImage: NetworkImage('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'),
-            ),
-          ),
-        ],
+      appBar: AppTopBar(
+        title: 'Buat Kursus Baru',
+        subtitle: 'Kelola Mata Kuliah • UNWAHAS',
+        showBack: true,
+        onBack: () => Navigator.of(context).pop(),
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -115,107 +241,135 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   const Icon(Icons.school_rounded, size: 18, color: AppColors.primary),
                   const SizedBox(width: 6),
                   Text(
-                    'Tambah Mata Kuliah • Buka Kelas Baru Semester Ganjil',
+                    'Tambah Mata Kuliah • Buka Kelas Baru',
                     style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary, fontWeight: FontWeight.w600),
                   ),
                 ],
               ),
 
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _roomController,
+                decoration: const InputDecoration(hintText: 'Ruangan, mis. Lab Komputer 1', prefixIcon: Icon(Icons.meeting_room_outlined, size: 18)),
+                validator: (value) => value == null || value.trim().isEmpty ? 'Ruangan wajib diisi' : null,
+              ),
+
               const SizedBox(height: AppDimensions.spaceLg),
 
-              // Sampul Kursus (16:9 Banner Preview & Presets)
+              // Foto Header Kursus (Wajib PNG / JPG / JPEG)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Sampul Kursus', style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w600)),
-                  Text('Rekomendasi 16:9', style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary, fontSize: 11)),
+                  Text('Foto Header Kursus *', style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                    'Wajib PNG / JPG / JPEG',
+                    style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary, fontSize: 11),
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
-              Container(
-                width: double.infinity,
-                height: 160,
-                decoration: BoxDecoration(
-                  borderRadius: AppDimensions.roundedMd,
-                  border: Border.all(color: AppColors.border),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    AppNetworkImage(
-                      imageUrl: _selectedBanner,
-                      fit: BoxFit.cover,
+              InkWell(
+                onTap: _isSaving ? null : _pickHeaderPhoto,
+                borderRadius: AppDimensions.roundedMd,
+                child: Container(
+                  width: double.infinity,
+                  height: 168,
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: AppDimensions.roundedMd,
+                    border: Border.all(
+                      color: _bannerError != null
+                          ? AppColors.error
+                          : (_selectedBannerBytes != null ? AppColors.primary : AppColors.border),
+                      width: _bannerError != null || _selectedBannerBytes != null ? 1.5 : 1.0,
                     ),
-                    Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withAlpha(120),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 12,
-                      right: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withAlpha(160),
-                          borderRadius: AppDimensions.roundedFull,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _selectedBannerBytes != null
+                      ? Stack(
+                          fit: StackFit.expand,
                           children: [
-                            const Icon(Icons.photo_library_outlined, size: 14, color: Colors.white),
-                            const SizedBox(width: 4),
-                            Text('Pilih Preset', style: AppTypography.labelSm.copyWith(color: Colors.white, fontSize: 11)),
+                            Image.memory(_selectedBannerBytes!, fit: BoxFit.cover),
+                            Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black.withAlpha(150),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              bottom: 12,
+                              left: 12,
+                              right: 12,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      _selectedBannerFileName ?? 'header.png',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.labelSm.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withAlpha(170),
+                                      borderRadius: AppDimensions.roundedFull,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.photo_camera_outlined, size: 14, color: Colors.white),
+                                        const SizedBox(width: 4),
+                                        Text('Ganti Foto', style: AppTypography.labelSm.copyWith(color: Colors.white, fontSize: 11)),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: const BoxDecoration(
+                                color: AppColors.primarySubtle,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.add_photo_alternate_outlined, color: AppColors.primary, size: 24),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Pilih Foto Header (.PNG / .JPG / .JPEG)',
+                              style: AppTypography.labelMd.copyWith(color: AppColors.primaryDark, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Maksimal 15 MB • Format gambar resmi mata kuliah',
+                              style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary, fontSize: 11),
+                            ),
                           ],
                         ),
-                      ),
-                    ),
-                  ],
                 ),
               ),
-
-              const SizedBox(height: 8),
-
-              // Banner Preset Thumbnails
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: Row(
-                  children: [
-                    for (int index = 0; index < _bannerPresets.length; index++) ...[
-                      if (index > 0) const SizedBox(width: 8),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => setState(() => _selectedBanner = _bannerPresets[index]),
-                        child: Container(
-                          width: 84,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            borderRadius: AppDimensions.roundedSm,
-                            border: Border.all(
-                              color: _bannerPresets[index] == _selectedBanner ? AppColors.primary : AppColors.border,
-                              width: _bannerPresets[index] == _selectedBanner ? 2.5 : 1.0,
-                            ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: AppNetworkImage(
-                            imageUrl: _bannerPresets[index],
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+              if (_bannerError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _bannerError!,
+                  style: AppTypography.bodySm.copyWith(color: AppColors.error, fontSize: 12),
                 ),
-              ),
+              ],
 
               const SizedBox(height: AppDimensions.spaceLg),
 
@@ -231,6 +385,12 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   fillColor: AppColors.background,
                   filled: true,
                 ),
+                validator: (val) {
+                  if (val == null || val.trim().isEmpty) {
+                    return 'Kode program studi wajib diisi';
+                  }
+                  return null;
+                },
               ),
 
               const SizedBox(height: AppDimensions.spaceLg),
@@ -329,6 +489,33 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                     );
                   }).toList(),
                 ),
+              ),
+
+              const SizedBox(height: AppDimensions.spaceLg),
+
+              Text('Jadwal Perkuliahan', style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _selectedDay,
+                      decoration: const InputDecoration(prefixIcon: Icon(Icons.calendar_today_outlined, size: 18)),
+                      items: const ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
+                          .map((day) => DropdownMenuItem(value: day, child: Text(day)))
+                          .toList(),
+                      onChanged: (day) => setState(() => _selectedDay = day ?? 'Senin'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _scheduleTimeController,
+                      decoration: const InputDecoration(hintText: '08:00 - 10:30 WIB', prefixIcon: Icon(Icons.schedule_rounded, size: 18)),
+                      validator: (value) => value == null || value.trim().isEmpty ? 'Jam wajib diisi' : null,
+                    ),
+                  ),
+                ],
               ),
 
               const SizedBox(height: AppDimensions.spaceLg),
@@ -432,7 +619,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
 
               // Submit Button
               ElevatedButton.icon(
-                onPressed: _handleSave,
+                onPressed: _isSaving ? null : _handleSave,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   minimumSize: const Size.fromHeight(48),
@@ -440,9 +627,15 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                     borderRadius: AppDimensions.roundedFull,
                   ),
                 ),
-                icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white, size: 20),
+                icon: _isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.add_circle_outline_rounded, color: Colors.white, size: 20),
                 label: Text(
-                  'Simpan & Buat Kursus',
+                  _isSaving ? 'Mengunggah & Menyimpan...' : 'Simpan & Buat Kursus',
                   style: AppTypography.labelMd.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
                 ),
               ),

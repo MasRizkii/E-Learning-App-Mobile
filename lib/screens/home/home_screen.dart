@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../core/models/course_model.dart';
 import '../../core/models/schedule_model.dart';
+import '../../core/models/user_model.dart';
 import '../../core/routes/app_routes.dart';
+import '../../core/services/auth_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/home/course_card.dart';
 import '../../widgets/home/home_header.dart';
@@ -23,6 +25,21 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'home_chatbot_fab',
+        onPressed: () => Navigator.of(context).pushNamed(AppRoutes.chatbot),
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        elevation: 3,
+        icon: const Icon(Icons.smart_toy_rounded, size: 20),
+        label: Text(
+          'Tanya AI',
+          style: AppTypography.labelMd.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
       body: SafeArea(
         bottom: false,
         child: SingleChildScrollView(
@@ -31,13 +48,22 @@ class HomeScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Header Section (Greeting + Search Bar)
-              HomeHeader(
-                readOnlySearch: true,
-                onSearchTap: () {
-                  Navigator.of(context).pushNamed(AppRoutes.exploreCourses);
-                },
-                onNotificationTap: () {
-                  Navigator.of(context).pushNamed(AppRoutes.notifications);
+              ValueListenableBuilder<UserModel?>(
+                valueListenable: AuthService.instance.profileNotifier,
+                builder: (context, profile, _) {
+                  final studentName = (profile?.namaLengkap.trim().isNotEmpty ?? false)
+                      ? profile!.namaLengkap.trim()
+                      : 'Arya Pratama';
+                  return HomeHeader(
+                    studentName: studentName,
+                    readOnlySearch: true,
+                    onSearchTap: () {
+                      Navigator.of(context).pushNamed(AppRoutes.exploreCourses);
+                    },
+                    onNotificationTap: () {
+                      Navigator.of(context).pushNamed(AppRoutes.notifications);
+                    },
+                  );
                 },
               ),
 
@@ -84,22 +110,45 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: AppDimensions.spaceMd),
-                  SizedBox(
-                    height: 195,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: AppDimensions.screenMargin),
-                      itemCount: schedules.length,
-                      separatorBuilder: (context, index) => const SizedBox(width: AppDimensions.spaceMd),
-                      itemBuilder: (context, index) {
-                        return ScheduleCard(
-                          schedule: schedules[index],
-                          onTap: onSeeAllSchedule,
-                        );
-                      },
+                  if (schedules.isEmpty)
+                    Container(
+                      margin: const EdgeInsets.symmetric(horizontal: AppDimensions.screenMargin),
+                      padding: const EdgeInsets.all(AppDimensions.spaceLg),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: AppDimensions.roundedMd,
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.event_available_rounded, color: AppColors.textSecondary, size: 22),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Tidak ada jadwal perkuliahan hari ini.',
+                              style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      height: 195,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: AppDimensions.screenMargin),
+                        itemCount: schedules.length,
+                        separatorBuilder: (context, index) => const SizedBox(width: AppDimensions.spaceMd),
+                        itemBuilder: (context, index) {
+                          return ScheduleCard(
+                            schedule: schedules[index],
+                            onTap: onSeeAllSchedule,
+                          );
+                        },
+                      ),
                     ),
-                  ),
                 ],
               ),
 
@@ -136,44 +185,63 @@ class HomeScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: AppDimensions.roundedSm,
-                          ),
-                          child: const Icon(
-                            Icons.sort_rounded,
-                            size: 18,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: AppDimensions.spaceMd),
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: courses.length,
-                      separatorBuilder: (context, index) => const SizedBox(height: AppDimensions.spaceMd),
-                      itemBuilder: (context, index) {
-                        final course = courses[index];
-                        return CourseCard(
-                          course: course,
-                          onTap: () {
-                            Navigator.of(context).pushNamed(
-                              AppRoutes.courseDetail,
-                              arguments: {
-                                'courseName': course.title,
-                                'courseCode': course.code,
-                                'lecturerName': course.lecturer,
-                              },
-                            );
-                          },
-                        );
-                      },
-                    ),
+                    if (courses.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: AppDimensions.roundedMd,
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Column(
+                          children: [
+                            const Icon(Icons.auto_stories_outlined, size: 36, color: AppColors.textSecondary),
+                            const SizedBox(height: 10),
+                            Text('Belum ada mata kuliah diambil', style: AppTypography.labelLg),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Ambil mata kuliah dari katalog atau program studi Anda.',
+                              style: AppTypography.bodySm,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton(
+                              onPressed: () => Navigator.of(context).pushNamed(AppRoutes.exploreCourses),
+                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+                              child: Text('Ambil Kursus', style: AppTypography.labelMd.copyWith(color: Colors.white)),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: courses.length,
+                        separatorBuilder: (context, index) => const SizedBox(height: AppDimensions.spaceMd),
+                        itemBuilder: (context, index) {
+                          final course = courses[index];
+                          return CourseCard(
+                            course: course,
+                            onTap: () {
+                              Navigator.of(context).pushNamed(
+                                AppRoutes.courseDetail,
+                                arguments: {
+                                  'courseName': course.title,
+                                  'courseCode': course.code,
+                                  'lecturerName': course.lecturer,
+                                  'imageUrl': course.imageUrl,
+                                  'description': course.description,
+                                },
+                              );
+                            },
+                          );
+                        },
+                      ),
                     const SizedBox(height: 100),
                   ],
                 ),

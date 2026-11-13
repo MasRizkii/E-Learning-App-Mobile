@@ -1,3 +1,5 @@
+import 'syllabus_model.dart';
+
 class CourseMaterialModel {
   final String id;
   final String courseId;
@@ -6,7 +8,19 @@ class CourseMaterialModel {
   final String date;
   final String description;
   final String? fileUrl;
+  final String? attachmentName;
+  final String? attachmentSize;
+  final String? attachmentUrl;
+  final String? assignmentTitle;
+  final String? assignmentDescription;
+  final String? assignmentFileName;
+  final String? assignmentFileSize;
+  final String? assignmentFileUrl;
+  final String? assignmentAllowedFormats;
+  final String? assignmentMaxSize;
   final bool hasAssignment;
+  final String? deadline;
+  final SyllabusStatus status;
 
   const CourseMaterialModel({
     required this.id,
@@ -16,34 +30,104 @@ class CourseMaterialModel {
     required this.date,
     required this.description,
     this.fileUrl,
+    this.attachmentName,
+    this.attachmentSize,
+    this.attachmentUrl,
+    this.assignmentTitle,
+    this.assignmentDescription,
+    this.assignmentFileName,
+    this.assignmentFileSize,
+    this.assignmentFileUrl,
+    this.assignmentAllowedFormats,
+    this.assignmentMaxSize,
     this.hasAssignment = false,
+    this.deadline,
+    this.status = SyllabusStatus.active,
   });
 
   String get weekLabel => 'Minggu $weekNumber • $date';
 
   factory CourseMaterialModel.fromJson(Map<String, dynamic> json) {
+    final statusName = (json['status'] as String? ?? 'active').toLowerCase();
+    final resolvedStatus = SyllabusStatus.values.firstWhere(
+      (s) => s.name == statusName,
+      orElse: () => SyllabusStatus.active,
+    );
+    final rawTitle = (json['title'] as String? ?? '').replaceAll('(Ada Tugas)', '').trim();
     return CourseMaterialModel(
       id: json['id'] as String? ?? '',
-      courseId: json['course_id'] as String? ?? json['courseId'] as String? ?? '',
+      courseId: json['course_code'] as String? ?? json['course_id'] as String? ?? json['courseId'] as String? ?? '',
       weekNumber: json['week_number'] as int? ?? json['weekNumber'] as int? ?? 1,
-      title: json['title'] as String? ?? '',
+      title: rawTitle,
       date: json['date'] as String? ?? '',
       description: json['description'] as String? ?? '',
-      fileUrl: json['file_url'] as String? ?? json['fileUrl'] as String?,
-      hasAssignment: json['has_assignment'] as bool? ?? json['hasAssignment'] as bool? ?? false,
+      fileUrl: json['file_url'] as String? ?? json['fileUrl'] as String? ?? json['attachment_url'] as String?,
+      attachmentName: json['attachment_name'] as String? ?? json['attachmentName'] as String?,
+      attachmentSize: json['attachment_size'] as String? ?? json['attachmentSize'] as String?,
+      attachmentUrl: json['attachment_url'] as String? ?? json['attachmentUrl'] as String? ?? json['file_url'] as String?,
+      assignmentTitle: json['assignment_title'] as String? ?? json['assignmentTitle'] as String?,
+      assignmentDescription:
+          json['assignment_description'] as String? ?? json['assignmentDescription'] as String?,
+      assignmentFileName:
+          json['assignment_file_name'] as String? ?? json['assignmentFileName'] as String?,
+      assignmentFileSize:
+          json['assignment_file_size'] as String? ?? json['assignmentFileSize'] as String?,
+      assignmentFileUrl:
+          json['assignment_file_url'] as String? ?? json['assignmentFileUrl'] as String?,
+      assignmentAllowedFormats: json['assignment_allowed_formats'] as String? ??
+          json['assignmentAllowedFormats'] as String?,
+      assignmentMaxSize:
+          json['assignment_max_size'] as String? ?? json['assignmentMaxSize'] as String?,
+      hasAssignment: json['is_assignment'] as bool? ?? json['has_assignment'] as bool? ?? json['hasAssignment'] as bool? ?? false,
+      deadline: json['deadline'] as String?,
+      status: resolvedStatus,
+    );
+  }
+
+  SyllabusModel toSyllabusModel() {
+    return SyllabusModel(
+      weekNumber: weekNumber,
+      date: date,
+      title: title,
+      description: description,
+      status: status,
+      hasAssignment: hasAssignment,
+      deadline: deadline,
+      attachmentName: attachmentName,
+      attachmentSize: attachmentSize,
+      attachmentUrl: attachmentUrl ?? fileUrl,
+      assignmentTitle: assignmentTitle,
+      assignmentDescription: assignmentDescription,
+      assignmentFileName: assignmentFileName,
+      assignmentFileSize: assignmentFileSize,
+      assignmentFileUrl: assignmentFileUrl,
+      assignmentAllowedFormats: assignmentAllowedFormats,
+      assignmentMaxSize: assignmentMaxSize,
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'id': id,
-      'course_id': courseId,
+      'course_code': courseId,
       'week_number': weekNumber,
       'title': title,
       'date': date,
       'description': description,
-      'file_url': fileUrl,
-      'has_assignment': hasAssignment,
+      'file_url': fileUrl ?? attachmentUrl,
+      'attachment_name': attachmentName,
+      'attachment_size': attachmentSize,
+      'attachment_url': attachmentUrl ?? fileUrl,
+      'assignment_title': assignmentTitle,
+      'assignment_description': assignmentDescription,
+      'assignment_file_name': assignmentFileName,
+      'assignment_file_size': assignmentFileSize,
+      'assignment_file_url': assignmentFileUrl,
+      'assignment_allowed_formats': assignmentAllowedFormats,
+      'assignment_max_size': assignmentMaxSize,
+      'is_assignment': hasAssignment,
+      'deadline': deadline,
+      'status': status.name,
     };
   }
 
@@ -55,7 +139,19 @@ class CourseMaterialModel {
     String? date,
     String? description,
     String? fileUrl,
+    String? attachmentName,
+    String? attachmentSize,
+    String? attachmentUrl,
+    String? assignmentTitle,
+    String? assignmentDescription,
+    String? assignmentFileName,
+    String? assignmentFileSize,
+    String? assignmentFileUrl,
+    String? assignmentAllowedFormats,
+    String? assignmentMaxSize,
     bool? hasAssignment,
+    String? deadline,
+    SyllabusStatus? status,
   }) {
     return CourseMaterialModel(
       id: id ?? this.id,
@@ -65,7 +161,19 @@ class CourseMaterialModel {
       date: date ?? this.date,
       description: description ?? this.description,
       fileUrl: fileUrl ?? this.fileUrl,
+      attachmentName: attachmentName ?? this.attachmentName,
+      attachmentSize: attachmentSize ?? this.attachmentSize,
+      attachmentUrl: attachmentUrl ?? this.attachmentUrl,
+      assignmentTitle: assignmentTitle ?? this.assignmentTitle,
+      assignmentDescription: assignmentDescription ?? this.assignmentDescription,
+      assignmentFileName: assignmentFileName ?? this.assignmentFileName,
+      assignmentFileSize: assignmentFileSize ?? this.assignmentFileSize,
+      assignmentFileUrl: assignmentFileUrl ?? this.assignmentFileUrl,
+      assignmentAllowedFormats: assignmentAllowedFormats ?? this.assignmentAllowedFormats,
+      assignmentMaxSize: assignmentMaxSize ?? this.assignmentMaxSize,
       hasAssignment: hasAssignment ?? this.hasAssignment,
+      deadline: deadline ?? this.deadline,
+      status: status ?? this.status,
     );
   }
 

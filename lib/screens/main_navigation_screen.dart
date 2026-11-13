@@ -1,8 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../core/config/supabase_config.dart';
+import '../core/models/course_enrollment_model.dart';
+import '../core/models/course_model.dart';
 import '../core/models/schedule_model.dart';
-import '../core/routes/app_routes.dart';
+import '../core/services/auth_service.dart';
+import '../core/services/database_service.dart';
 import '../core/theme/theme.dart';
+import '../widgets/common/app_top_bar.dart';
 import '../widgets/common/status_badge.dart';
 import 'courses/explore_courses_screen.dart';
 import 'home/home_screen.dart';
@@ -22,22 +28,106 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   late int _currentIndex;
+  late final Set<int> _visitedTabs;
+  List<CourseModel> _courses = SupabaseConfig.client == null ? CourseModel.dummyList : [];
+  StreamSubscription<List<CourseEnrollmentModel>>? _enrollmentsSubscription;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _visitedTabs = {widget.initialIndex};
+    _loadStudentDashboardData();
+    _enrollmentsSubscription = DatabaseService.instance.enrollmentsStream.listen((enrollments) {
+      if (mounted) _loadStudentDashboardData(enrollmentsOverride: enrollments);
+    });
+  }
+
+  @override
+  void dispose() {
+    _enrollmentsSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadStudentDashboardData({
+    List<CourseEnrollmentModel>? enrollmentsOverride,
+  }) async {
+    await AuthService.instance.currentProfile();
+    if (SupabaseConfig.client == null) return;
+    try {
+      final enrolled = enrollmentsOverride != null
+          ? await DatabaseService.instance.resolveEnrolledCourses(enrollmentsOverride)
+          : await DatabaseService.instance.fetchMyEnrolledCourses();
+      if (mounted) {
+        setState(() {
+          _courses = enrolled;
+        });
+      }
+    } catch (_) {}
+  }
+
+  String _todayIndonesianDay() {
+    const dayNames = {
+      DateTime.monday: 'Senin',
+      DateTime.tuesday: 'Selasa',
+      DateTime.wednesday: 'Rabu',
+      DateTime.thursday: 'Kamis',
+      DateTime.friday: 'Jumat',
+      DateTime.saturday: 'Sabtu',
+    };
+    return dayNames[DateTime.now().weekday] ?? 'Senin';
+  }
+
+  List<ScheduleModel> _buildTodaySchedules() {
+    if (SupabaseConfig.client == null) {
+      return ScheduleModel.dummyToday;
+    }
+    final todayDay = _todayIndonesianDay();
+    final todayCourses = _courses.where(
+      (c) => c.scheduleDay.toLowerCase() == todayDay.toLowerCase(),
+    );
+    return todayCourses
+        .map(
+          (c) => ScheduleModel(
+            time: c.scheduleClock,
+            title: c.title,
+            room: c.room,
+            lecturer: c.lecturer,
+            status: 'Terjadwal Hari Ini',
+            sks: c.sks,
+          ),
+        )
+        .toList();
+  }
+
+  void _selectTab(int index) {
+    if (_currentIndex == index) return;
+    setState(() {
+      _visitedTabs.add(index);
+      _currentIndex = index;
+    });
   }
 
   List<Widget> get _pages => [
         HomeScreen(
-          onSeeAllSchedule: () => setState(() => _currentIndex = 1),
+          schedules: _buildTodaySchedules(),
+          courses: _courses,
+          onSeeAllSchedule: () => _selectTab(1),
         ),
-        const _StudentScheduleScreen(),
-        ExploreCoursesScreen(
-          onBackToHome: () => setState(() => _currentIndex = 0),
-        ),
-        const ProfileScreen(),
+        if (_visitedTabs.contains(1))
+          _StudentScheduleScreen(courses: _courses)
+        else
+          const SizedBox.shrink(),
+        if (_visitedTabs.contains(2))
+          ExploreCoursesScreen(
+            onBackToHome: () => _selectTab(0),
+          )
+        else
+          const SizedBox.shrink(),
+        if (_visitedTabs.contains(3))
+          const ProfileScreen()
+        else
+          const SizedBox.shrink(),
       ];
 
   @override
@@ -47,7 +137,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         if (_currentIndex != 0) {
-          setState(() => _currentIndex = 0);
+          _selectTab(0);
         } else {
           SystemNavigator.pop();
         }
@@ -126,7 +216,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _currentIndex = index),
+        onTap: () => _selectTab(index),
         child: SizedBox(
           height: double.infinity,
           child: Center(
@@ -157,7 +247,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 }
 
 class _StudentScheduleScreen extends StatefulWidget {
-  const _StudentScheduleScreen();
+  final List<CourseModel> courses;
+  const _StudentScheduleScreen({this.courses = const []});
 
   @override
   State<_StudentScheduleScreen> createState() => _StudentScheduleScreenState();
@@ -167,6 +258,28 @@ class _StudentScheduleScreenState extends State<_StudentScheduleScreen> {
   int _selectedDayIndex = 1; // Default Selasa (index 1)
 
   final List<String> _days = const ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+  List<Map<String, dynamic>> _schedulesForSelectedDay() {
+    if (SupabaseConfig.client == null) {
+      return _dailySchedules[_selectedDayIndex] ?? [];
+    }
+    final selectedDay = _days[_selectedDayIndex].toLowerCase();
+    return widget.courses
+        .where((c) => c.scheduleDay.toLowerCase() == selectedDay)
+        .map(
+          (c) => <String, dynamic>{
+            'title': c.title,
+            'code': c.code,
+            'time': c.scheduleClock,
+            'room': c.room,
+            'lecturer': c.lecturer,
+            'sks': c.sks,
+            'status': 'Terjadwal',
+            'isCurrent': false,
+          },
+        )
+        .toList();
+  }
 
   final Map<int, List<Map<String, dynamic>>> _dailySchedules = {
     0: [
@@ -275,20 +388,13 @@ class _StudentScheduleScreenState extends State<_StudentScheduleScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final todayList = _dailySchedules[_selectedDayIndex] ?? [];
+    final todayList = _schedulesForSelectedDay();
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: Text('Jadwal Kuliah', style: AppTypography.h2),
-        automaticallyImplyLeading: false,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_none_rounded, color: AppColors.textPrimary),
-            onPressed: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
-          ),
-          const SizedBox(width: 8),
-        ],
+      appBar: const AppTopBar(
+        title: 'Jadwal Kuliah',
+        subtitle: 'Universitas Wahid Hasyim',
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -426,18 +532,22 @@ class _StudentScheduleScreenState extends State<_StudentScheduleScreen> {
                   separatorBuilder: (context, index) => const SizedBox(height: AppDimensions.spaceMd),
                   itemBuilder: (context, index) {
                     final item = todayList[index];
-                    final isCurrent = item['isCurrent'] as bool;
+                    final isCurrent = item['isCurrent'] as bool? ?? false;
+                    final status = item['status'] as String? ?? '';
+                    final isUpcoming = status == 'Akan Datang';
+                    final isDone = status == 'Selesai';
+                    final isGreenCard = isCurrent || isUpcoming;
 
                     return Container(
                       padding: const EdgeInsets.all(AppDimensions.spaceLg),
                       decoration: BoxDecoration(
-                        color: isCurrent ? AppColors.background : AppColors.surface,
+                        color: isGreenCard ? AppColors.background : AppColors.surface,
                         borderRadius: AppDimensions.roundedMd,
                         border: Border.all(
-                          color: isCurrent ? AppColors.primary : AppColors.border,
-                          width: isCurrent ? 1.5 : 1.0,
+                          color: isGreenCard ? AppColors.primary : AppColors.border,
+                          width: isGreenCard ? 1.5 : 1.0,
                         ),
-                        boxShadow: isCurrent
+                        boxShadow: isGreenCard
                             ? const [
                                 BoxShadow(
                                   color: Color(0x1056C596),
@@ -456,23 +566,38 @@ class _StudentScheduleScreenState extends State<_StudentScheduleScreen> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: isCurrent ? AppColors.primarySubtle : AppColors.surfaceSunken,
+                                  color: isGreenCard ? AppColors.primarySubtle : AppColors.surfaceSunken,
                                   borderRadius: AppDimensions.roundedFull,
                                 ),
-                                child: Text(
-                                  item['time'] as String,
-                                  style: AppTypography.labelSm.copyWith(
-                                    color: isCurrent ? AppColors.primaryDark : AppColors.textPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (isGreenCard) ...[
+                                      Container(
+                                        width: 6,
+                                        height: 6,
+                                        decoration: const BoxDecoration(
+                                          color: AppColors.primary,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                    ],
+                                    Text(
+                                      item['time'] as String,
+                                      style: AppTypography.labelSm.copyWith(
+                                        color: isGreenCard ? AppColors.primaryDark : AppColors.textPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              StatusBadge(
-                                label: item['status'] as String,
-                                variant: isCurrent
-                                    ? BadgeVariant.primary
-                                    : (item['status'] == 'Selesai' ? BadgeVariant.success : BadgeVariant.neutral),
-                              ),
+                              if (isDone)
+                                const StatusBadge(
+                                  label: 'Selesai',
+                                  variant: BadgeVariant.success,
+                                ),
                             ],
                           ),
                           const SizedBox(height: 10),

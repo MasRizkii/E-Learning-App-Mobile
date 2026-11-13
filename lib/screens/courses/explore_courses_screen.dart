@@ -1,38 +1,26 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../core/routes/app_routes.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/config/supabase_config.dart';
+import '../../core/models/course_enrollment_model.dart';
+import '../../core/models/course_model.dart';
+import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
+import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/status_popup.dart';
+import '../../widgets/course/course_enroll_bottom_sheet.dart';
 
-class ExploreCourseItem {
-  final String id;
-  final String title;
-  final String code;
-  final String lecturer;
-  final String sks;
-  final String categoryTag; // e.g. "Wajib", "Peminatan AI", "Wajib Bersama", "Pilihan Prodi"
-  final String filterType; // "tik", "sem5", "faculty", "elective"
-  final String imageUrl;
-  final bool requiresKey;
-
-  const ExploreCourseItem({
-    required this.id,
-    required this.title,
-    required this.code,
-    required this.lecturer,
-    required this.sks,
-    required this.categoryTag,
-    required this.filterType,
-    required this.imageUrl,
-    this.requiresKey = true,
-  });
-}
-
+/// Katalog eksplorasi mata kuliah UNWAHAS (menggabungkan pencarian + filter prodi
+/// dengan tampilan card bergaya katalog program studi).
 class ExploreCoursesScreen extends StatefulWidget {
   final VoidCallback? onBackToHome;
+  final String? initialProdi;
 
   const ExploreCoursesScreen({
     super.key,
     this.onBackToHome,
+    this.initialProdi,
   });
 
   @override
@@ -40,540 +28,872 @@ class ExploreCoursesScreen extends StatefulWidget {
 }
 
 class _ExploreCoursesScreenState extends State<ExploreCoursesScreen> {
+  static const List<String> _prodiFilters = [
+    'Semua',
+    'Teknik Informatika',
+    'Teknik Mesin',
+    'Farmasi',
+    'Manajemen',
+    'Ilmu Hukum',
+  ];
+
+  static const Map<String, List<String>> _prodiAliases = {
+    'Teknik Informatika': ['informatika', 'tik'],
+    'Teknik Mesin': ['mesin', 'tsm'],
+    'Farmasi': ['farmasi', 'frm'],
+    'Manajemen': ['manajemen', 'mnj'],
+    'Ilmu Hukum': ['hukum', 'hkm'],
+  };
+
   final _searchController = TextEditingController();
   String _searchQuery = '';
+  late String _selectedProdi;
 
-  final List<ExploreCourseItem> _courses = const [
-    ExploreCourseItem(
-      id: 'TIK2610W',
-      title: 'Metode Numerik',
-      code: 'TIK2610W',
-      lecturer: 'Dr. Budi Utomo',
-      sks: '3 SKS',
-      categoryTag: 'Wajib Prodi TIK',
-      filterType: 'tik',
-      imageUrl: 'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=600&auto=format&fit=crop&q=80',
-    ),
-    ExploreCourseItem(
-      id: 'TIK3102W',
-      title: 'Kecerdasan Buatan & Jaringan Syaraf',
-      code: 'TIK3102W',
-      lecturer: 'Siti Rahmawati, Ph.D',
-      sks: '3 SKS',
-      categoryTag: 'Peminatan AI',
-      filterType: 'sem5',
-      imageUrl: 'https://images.unsplash.com/photo-1677442136019-21780efad99a?w=600&auto=format&fit=crop&q=80',
-    ),
-    ExploreCourseItem(
-      id: 'FIS2101W',
-      title: 'Fisika Lanjut & Komputasi',
-      code: 'FIS2101W',
-      lecturer: 'Prof. Ir. Hendra Prasetyo',
-      sks: '3 SKS',
-      categoryTag: 'Wajib Bersama Fakultas',
-      filterType: 'faculty',
-      imageUrl: 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=600&auto=format&fit=crop&q=80',
-    ),
-    ExploreCourseItem(
-      id: 'DKV1204W',
-      title: 'Desain Antarmuka Pengguna (UI/UX)',
-      code: 'DKV1204W',
-      lecturer: 'Anissa Larasati, M.Ds',
-      sks: '2 SKS',
-      categoryTag: 'Pilihan Prodi',
-      filterType: 'elective',
-      imageUrl: 'https://images.unsplash.com/photo-1581291518857-4e27b48ff24e?w=600&auto=format&fit=crop&q=80',
-    ),
-    ExploreCourseItem(
-      id: 'TIK4001',
-      title: 'Tugas Akhir 1 & Riset Komputasi',
-      code: 'TIK4001',
-      lecturer: 'Dr. Budi Utomo, M.Kom',
-      sks: '4 SKS',
-      categoryTag: 'Wajib Kelulusan',
-      filterType: 'tik',
-      imageUrl: 'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=600&auto=format&fit=crop&q=80',
-    ),
-  ];
+  List<CourseModel> _courses = const [];
+  Set<String> _enrolledCodes = const {};
+  bool _isLoading = false;
+  StreamSubscription<List<CourseEnrollmentModel>>? _enrollmentsSub;
+  RealtimeChannel? _coursesChannel;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedProdi = _resolveInitialProdi(widget.initialProdi);
+
+    // Seed offline catalog synchronously so offline UI/widget tests render immediately.
+    if (SupabaseConfig.client == null) {
+      _courses = CourseModel.dummyList;
+    }
+
+    _enrollmentsSub = DatabaseService.instance.enrollmentsStream.listen((list) {
+      if (!mounted) return;
+      setState(() {
+        _enrolledCodes = list.map((e) => e.courseCode.trim().toUpperCase()).toSet();
+      });
+    });
+
+    _subscribeRealtimeCourses();
+    _loadData();
+  }
+
+  String _resolveInitialProdi(String? raw) {
+    final clean = raw?.trim() ?? '';
+    if (clean.isEmpty) return 'Semua';
+    final lower = clean.toLowerCase();
+    for (final option in _prodiFilters) {
+      if (option == 'Semua') continue;
+      if (option.toLowerCase() == lower || lower.contains(option.toLowerCase())) {
+        return option;
+      }
+      final aliases = _prodiAliases[option] ?? const [];
+      if (aliases.any((alias) => lower.contains(alias))) {
+        return option;
+      }
+    }
+    return 'Semua';
+  }
+
+  void _subscribeRealtimeCourses() {
+    final client = SupabaseConfig.client;
+    if (client == null) return;
+    final channel = client.channel('explore-courses-live');
+    channel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'courses',
+          callback: (_) {
+            if (mounted) {
+              _loadData(silent: true);
+            }
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'profiles',
+          callback: (_) {
+            if (mounted) {
+              _loadData(silent: true);
+            }
+          },
+        )
+        .subscribe();
+    _coursesChannel = channel;
+  }
 
   @override
   void dispose() {
+    _enrollmentsSub?.cancel();
+    final channel = _coursesChannel;
+    if (channel != null) {
+      SupabaseConfig.client?.removeChannel(channel);
+    }
     _searchController.dispose();
     super.dispose();
   }
 
-  void _handleBack() {
-    if (widget.onBackToHome != null) {
-      widget.onBackToHome!();
-    } else if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    } else {
-      Navigator.of(context).pushNamedAndRemoveUntil(
-        AppRoutes.mainNavigation,
-        (route) => false,
-      );
+  Future<void> _loadData({bool silent = false}) async {
+    if (!silent && mounted && _courses.isEmpty) {
+      setState(() => _isLoading = true);
+    }
+
+    try {
+      final results = await Future.wait([
+        DatabaseService.instance.fetchCourses(),
+        DatabaseService.instance.fetchMyEnrollments(),
+      ]);
+      final courses = results[0] as List<CourseModel>;
+      final enrollments = results[1] as List<CourseEnrollmentModel>;
+      if (!mounted) return;
+      setState(() {
+        _courses = courses;
+        _enrolledCodes = enrollments
+            .map((e) => e.courseCode.trim().toUpperCase())
+            .toSet();
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        if (_courses.isEmpty && SupabaseConfig.client == null) {
+          _courses = CourseModel.dummyList;
+        }
+        _isLoading = false;
+      });
     }
   }
 
-  List<ExploreCourseItem> get _filteredCourses {
-    if (_searchQuery.trim().isEmpty) return _courses;
-    final query = _searchQuery.toLowerCase();
+  bool _isCourseEnrolled(String courseCode) {
+    final clean = courseCode.trim().toUpperCase();
+    return _enrolledCodes.contains(clean) ||
+        DatabaseService.instance.isEnrolledInCourse(clean);
+  }
+
+  bool _matchesSelectedProdi(CourseModel course) {
+    if (_selectedProdi == 'Semua') return true;
+    final selectedLower = _selectedProdi.toLowerCase();
+    final prodiLower = course.programStudi.toLowerCase();
+    final codeLower = course.courseCode.toLowerCase();
+
+    if (prodiLower.contains(selectedLower)) return true;
+
+    final aliases = _prodiAliases[_selectedProdi] ?? const [];
+    for (final alias in aliases) {
+      if (prodiLower.contains(alias) || codeLower.startsWith(alias)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  List<CourseModel> get _filteredCourses {
+    final query = _searchQuery.trim().toLowerCase();
     return _courses.where((course) {
-      return course.title.toLowerCase().contains(query) ||
-          course.code.toLowerCase().contains(query) ||
-          course.lecturer.toLowerCase().contains(query);
+      if (!_matchesSelectedProdi(course)) return false;
+      if (query.isEmpty) return true;
+      return course.name.toLowerCase().contains(query) ||
+          course.courseCode.toLowerCase().contains(query) ||
+          course.lecturer.toLowerCase().contains(query) ||
+          course.programStudi.toLowerCase().contains(query) ||
+          course.room.toLowerCase().contains(query);
     }).toList();
   }
 
-  void _showEnrollModal(ExploreCourseItem course) {
-    final passwordController = TextEditingController();
-    bool obscure = true;
-
-    showModalBottomSheet(
+  Future<void> _showAlreadyEnrolledAlert(CourseModel course) async {
+    await showAppStatusPopup(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.background,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (modalCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: AppDimensions.screenMargin,
-                right: AppDimensions.screenMargin,
-                top: AppDimensions.spaceLg,
-                bottom: MediaQuery.of(modalCtx).viewInsets.bottom + AppDimensions.space2Xl,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceSunken,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppDimensions.spaceLg),
-                  Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: AppColors.primarySubtle,
-                          borderRadius: AppDimensions.roundedSm,
-                        ),
-                        child: const Icon(Icons.key_rounded, color: AppColors.primaryDark, size: 24),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Pendaftaran Kursus',
-                              style: AppTypography.h2.copyWith(fontSize: 18),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${course.title} (${course.code})',
-                              style: AppTypography.bodySm.copyWith(
-                                color: AppColors.primaryDark,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppDimensions.spaceLg),
-                  Text(
-                    'Masukkan Password Kursus (Enrollment Key) yang telah diberikan oleh Dosen Pengampu untuk mengakses silabus dan tugas.',
-                    style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary, height: 1.5),
-                  ),
-                  const SizedBox(height: AppDimensions.spaceMd),
-                  TextField(
-                    controller: passwordController,
-                    obscureText: obscure,
-                    autofocus: true,
-                    style: AppTypography.bodyMd,
-                    decoration: InputDecoration(
-                      hintText: 'Contoh: KUNCI2026',
-                      prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20, color: AppColors.textSecondary),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                          size: 20,
-                          color: AppColors.textSecondary,
-                        ),
-                        onPressed: () {
-                          setModalState(() => obscure = !obscure);
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppDimensions.space2Xl),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.of(modalCtx).pop(),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: AppColors.border),
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: AppDimensions.roundedSm,
-                            ),
-                          ),
-                          child: Text(
-                            'Batal',
-                            style: AppTypography.labelMd.copyWith(color: AppColors.textSecondary),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {
-                            final key = passwordController.text.trim();
-                            if (key.isEmpty) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Harap masukkan password pendaftaran kursus.'),
-                                  backgroundColor: AppColors.error,
-                                ),
-                              );
-                              return;
-                            }
+      title: 'Kursus Sudah Diambil',
+      message:
+          'Kursus "${course.name}" (${course.courseCode}) sudah Anda ambil dan tidak dapat diambil ulang.',
+      type: AppStatusPopupType.info,
+    );
+  }
 
-                            Navigator.of(modalCtx).pop();
+  Future<void> _handleEnroll(CourseModel course) async {
+    if (_isCourseEnrolled(course.courseCode)) {
+      await _showAlreadyEnrolledAlert(course);
+      return;
+    }
 
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Kursus berhasil ditambahkan!'),
-                                backgroundColor: Color(0xFF10B981),
-                                duration: Duration(seconds: 2),
-                              ),
-                            );
+    final enrolled = await showCourseEnrollBottomSheet(
+      context: context,
+      courseCode: course.courseCode,
+      courseTitle: course.name,
+      lecturerName: course.lecturer,
+      sksLabel: course.sks.isNotEmpty ? course.sks : '${course.sksValue} SKS',
+      requiresKey: course.requiresEnrollment,
+      isProdiVariant: true,
+    );
 
-                            Navigator.of(context).pushNamed(
-                              AppRoutes.courseDetail,
-                              arguments: {
-                                'courseName': course.title,
-                                'courseCode': course.code,
-                                'lecturerName': course.lecturer,
-                              },
-                            );
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF10B981),
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: AppDimensions.roundedSm,
-                            ),
-                          ),
-                          child: Text(
-                            'Daftar Sekarang',
-                            style: AppTypography.labelMd.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+    if (!mounted || !enrolled) return;
+
+    await _loadData(silent: true);
+    if (!mounted) return;
+
+    await showAppStatusPopup(
+      context: context,
+      title: 'Berhasil Mendaftar Kursus',
+      message:
+          'Selamat! Anda resmi terdaftar pada mata kuliah "${course.name}" (${course.courseCode}).',
+      type: AppStatusPopupType.success,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredCourses;
+    final canPop = Navigator.of(context).canPop();
+    final hasBack = widget.onBackToHome != null || canPop;
 
     return Scaffold(
-      backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          color: AppColors.textPrimary,
-          tooltip: 'Kembali ke Beranda',
-          onPressed: _handleBack,
-        ),
-        title: Text(
-          'Eksplorasi Kursus',
-          style: AppTypography.h2.copyWith(fontSize: 18),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_none_rounded, size: 22, color: AppColors.textPrimary),
-            onPressed: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
+      backgroundColor: AppColors.background,
+      appBar: AppTopBar(
+        title: 'Eksplorasi Kursus',
+        subtitle: 'Katalog Mata Kuliah UNWAHAS',
+        showBack: hasBack,
+        backTooltip:
+            widget.onBackToHome != null ? 'Kembali ke Beranda' : 'Kembali',
+        onBack: hasBack
+            ? (widget.onBackToHome ?? () => Navigator.of(context).maybePop())
+            : null,
+      ),
+      body: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(bottom: BorderSide(color: AppColors.border)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _searchQuery = val),
+                  style: AppTypography.bodyMd.copyWith(fontSize: 14),
+                  decoration: InputDecoration(
+                    hintText: 'Cari mata kuliah, kode, prodi, atau dosen...',
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      color: AppColors.textSecondary,
+                      size: 20,
+                    ),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: AppColors.textSecondary,
+                              size: 18,
+                            ),
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: AppColors.background,
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 10,
+                      horizontal: 14,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: AppDimensions.roundedFull,
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: AppDimensions.roundedFull,
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: AppDimensions.roundedFull,
+                      borderSide: const BorderSide(
+                        color: AppColors.primary,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _prodiFilters.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (context, index) {
+                      final prodi = _prodiFilters[index];
+                      final isSelected = _selectedProdi == prodi;
+                      return ChoiceChip(
+                        label: Text(prodi),
+                        selected: isSelected,
+                        onSelected: (_) => setState(() => _selectedProdi = prodi),
+                        selectedColor: AppColors.primary,
+                        backgroundColor: AppColors.background,
+                        side: BorderSide(
+                          color: isSelected
+                              ? AppColors.primary
+                              : AppColors.border,
+                        ),
+                        labelStyle: AppTypography.labelMd.copyWith(
+                          color: isSelected
+                              ? Colors.white
+                              : AppColors.textSecondary,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          fontSize: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: AppDimensions.roundedFull,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 8),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _loadData,
+              color: AppColors.primary,
+              child: _isLoading && _courses.isEmpty
+                  ? const Center(
+                      child: CircularProgressIndicator(color: AppColors.primary),
+                    )
+                  : ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(20),
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Katalog Mata Kuliah',
+                                    style: AppTypography.h2.copyWith(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _selectedProdi == 'Semua'
+                                        ? '${filtered.length} mata kuliah tersedia'
+                                        : '$_selectedProdi • ${filtered.length} mata kuliah',
+                                    style: AppTypography.bodySm.copyWith(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primarySubtle,
+                                borderRadius: AppDimensions.roundedFull,
+                              ),
+                              child: Text(
+                                'Ganjil 2026/2027',
+                                style: AppTypography.labelSm.copyWith(
+                                  color: AppColors.primaryDark,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        if (filtered.isEmpty)
+                          _buildEmptyState()
+                        else
+                          ...filtered.map(
+                            (course) => Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: _buildProdiStyleCourseCard(course),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ),
         ],
       ),
-      body: SafeArea(
-        bottom: false,
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
+      child: Column(
+        children: [
+          Container(
+            width: 68,
+            height: 68,
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.menu_book_outlined,
+              size: 32,
+              color: AppColors.textTertiary,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Mata kuliah tidak ditemukan',
+            style: AppTypography.labelLg.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Coba ubah kata kunci pencarian atau pilih filter program studi lainnya.',
+            textAlign: TextAlign.center,
+            style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProdiStyleCourseCard(CourseModel course) {
+    final isEnrolled = _isCourseEnrolled(course.courseCode);
+    final sksLabel =
+        course.sks.isNotEmpty ? course.sks : '${course.sksValue} SKS';
+    final hasImage = course.imageUrl.trim().isNotEmpty;
+    final hasAvatar =
+        course.lecturerAvatarUrl != null &&
+        course.lecturerAvatarUrl!.trim().isNotEmpty;
+
+    return GestureDetector(
+      onTap: () => isEnrolled
+          ? _showAlreadyEnrolledAlert(course)
+          : _handleEnroll(course),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isEnrolled ? AppColors.surfaceSunken : AppColors.surface,
+          borderRadius: AppDimensions.roundedMd,
+          border: Border.all(
+            color: isEnrolled ? AppColors.border : AppColors.border,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x05111827),
+              blurRadius: 8,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Search Input Container
-            Container(
-              color: AppColors.background,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppDimensions.screenMargin,
-                vertical: 10,
-              ),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _searchController,
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                    style: AppTypography.bodyMd,
-                    decoration: InputDecoration(
-                      hintText: 'Cari metode numerik, kode, atau nama matkul...',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 22, color: AppColors.textSecondary),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.cancel_rounded, size: 18, color: AppColors.textSecondary),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                      fillColor: AppColors.surface,
-                      filled: true,
-                      border: const OutlineInputBorder(
-                        borderRadius: AppDimensions.roundedMd,
-                        borderSide: BorderSide.none,
+            // Banner Gambar Mata Kuliah (Style Prodi)
+            Stack(
+              children: [
+                SizedBox(
+                  height: 132,
+                  width: double.infinity,
+                  child: hasImage
+                      ? ColorFiltered(
+                          colorFilter: isEnrolled
+                              ? const ColorFilter.matrix(<double>[
+                                  0.2126, 0.7152, 0.0722, 0, 0,
+                                  0.2126, 0.7152, 0.0722, 0, 0,
+                                  0.2126, 0.7152, 0.0722, 0, 0,
+                                  0, 0, 0, 1, 0,
+                                ])
+                              : const ColorFilter.mode(
+                                  Colors.transparent,
+                                  BlendMode.multiply,
+                                ),
+                          child: AppNetworkImage(
+                            imageUrl: course.imageUrl,
+                            width: double.infinity,
+                            height: 132,
+                            fit: BoxFit.cover,
+                            placeholderIcon: Icons.school_outlined,
+                          ),
+                        )
+                      : Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: isEnrolled
+                                  ? [
+                                      AppColors.textTertiary,
+                                      AppColors.textSecondary,
+                                    ]
+                                  : [
+                                      AppColors.primaryDark,
+                                      AppColors.primary,
+                                    ],
+                            ),
+                          ),
+                          child: const Center(
+                            child: Icon(
+                              Icons.menu_book_rounded,
+                              size: 42,
+                              color: Colors.white54,
+                            ),
+                          ),
+                        ),
+                ),
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withAlpha(75),
+                          Colors.transparent,
+                          Colors.black.withAlpha(isEnrolled ? 150 : 120),
+                        ],
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withAlpha(165),
+                      borderRadius: AppDimensions.roundedFull,
+                    ),
+                    child: Text(
+                      course.courseCode,
+                      style: AppTypography.labelSm.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                ),
+                if (isEnrolled)
+                  Positioned(
+                    top: 12,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.successBg,
+                        borderRadius: AppDimensions.roundedFull,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 13,
+                            color: AppColors.successText,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Sudah Diambil',
+                            style: AppTypography.labelSm.copyWith(
+                              color: AppColors.successText,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (course.requiresEnrollment)
+                  Positioned(
+                    top: 12,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningBg,
+                        borderRadius: AppDimensions.roundedFull,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.lock_outline_rounded,
+                            size: 13,
+                            color: AppColors.warningText,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Butuh Kunci',
+                            style: AppTypography.labelSm.copyWith(
+                              color: AppColors.warningText,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ),
 
-            // Active Filter Summary & Result Count Bar
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppDimensions.screenMargin,
-                vertical: 12,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Menampilkan ${filtered.length} Kursus Tersedia',
-                    style: AppTypography.labelSm.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _buildTagChip(
+                        label: sksLabel,
+                        bg: isEnrolled
+                            ? AppColors.border
+                            : AppColors.primarySubtle,
+                        fg: isEnrolled
+                            ? AppColors.textSecondary
+                            : AppColors.primaryDark,
+                      ),
+                      if (course.programStudi.trim().isNotEmpty)
+                        _buildTagChip(
+                          label: course.programStudi,
+                          bg: AppColors.background,
+                          fg: AppColors.textSecondary,
+                          bordered: true,
+                        ),
+                      _buildTagChip(
+                        label: 'Semester ${course.semester}',
+                        bg: AppColors.background,
+                        fg: AppColors.textSecondary,
+                        bordered: true,
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 10),
+                  Text(
+                    course.name,
+                    style: AppTypography.h2.copyWith(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: isEnrolled
+                          ? AppColors.textSecondary
+                          : AppColors.textPrimary,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
+                      ClipOval(
+                        child: SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: hasAvatar
+                              ? AppNetworkImage(
+                                  imageUrl: course.lecturerAvatarUrl!.trim(),
+                                  width: 26,
+                                  height: 26,
+                                  fit: BoxFit.cover,
+                                  placeholderIcon: Icons.person_outline_rounded,
+                                )
+                              : Container(
+                                  color: isEnrolled
+                                      ? AppColors.border
+                                      : AppColors.primarySubtle,
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    course.lecturerInitials,
+                                    style: AppTypography.labelSm.copyWith(
+                                      color: isEnrolled
+                                          ? AppColors.textSecondary
+                                          : AppColors.primaryDark,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'KRS Terbuka',
-                        style: AppTypography.labelSm.copyWith(
-                          color: AppColors.primaryDark,
-                          fontWeight: FontWeight.w700,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          course.lecturer,
+                          style: AppTypography.bodySm.copyWith(
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.background,
+                      borderRadius: AppDimensions.roundedSm,
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.schedule_rounded,
+                              size: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                course.scheduleTime.isNotEmpty
+                                    ? course.scheduleTime
+                                    : 'Jadwal menyusul',
+                                style: AppTypography.bodySm.copyWith(
+                                  fontSize: 12,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.meeting_room_outlined,
+                              size: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                course.room.isNotEmpty
+                                    ? course.room
+                                    : 'Ruang perkuliahan',
+                                style: AppTypography.bodySm.copyWith(
+                                  fontSize: 12,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const Icon(
+                              Icons.groups_outlined,
+                              size: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${course.studentCount}/${course.capacity} Mhs',
+                              style: AppTypography.labelSm.copyWith(
+                                color: AppColors.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      onPressed: () => isEnrolled
+                          ? _showAlreadyEnrolledAlert(course)
+                          : _handleEnroll(course),
+                      style: ElevatedButton.styleFrom(
+                        elevation: 0,
+                        backgroundColor: isEnrolled
+                            ? AppColors.border
+                            : AppColors.primary,
+                        foregroundColor: isEnrolled
+                            ? AppColors.textSecondary
+                            : Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: AppDimensions.roundedSm,
+                        ),
+                      ),
+                      icon: Icon(
+                        isEnrolled
+                            ? Icons.check_circle_outline_rounded
+                            : (course.requiresEnrollment
+                                  ? Icons.vpn_key_outlined
+                                  : Icons.add_circle_outline_rounded),
+                        size: 18,
+                      ),
+                      label: Text(
+                        isEnrolled ? 'Sudah Diambil' : 'Ambil Kursus Ini',
+                        style: AppTypography.labelMd.copyWith(
+                          color: isEnrolled
+                              ? AppColors.textSecondary
+                              : Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
-
-            // Vertical Course Cards List
-            Expanded(
-              child: filtered.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.search_off_rounded, size: 48, color: AppColors.textSecondary),
-                          const SizedBox(height: 12),
-                          Text('Kursus tidak ditemukan', style: AppTypography.h2.copyWith(fontSize: 16)),
-                          const SizedBox(height: 4),
-                          Text('Coba gunakan kata kunci lain atau pilih filter "Semua".', style: AppTypography.bodySm),
-                        ],
-                      ),
-                    )
-                  : ListView.separated(
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.only(
-                        left: AppDimensions.screenMargin,
-                        right: AppDimensions.screenMargin,
-                        bottom: 90,
-                      ),
-                      itemCount: filtered.length,
-                      separatorBuilder: (context, index) => const SizedBox(height: AppDimensions.spaceMd),
-                      itemBuilder: (context, index) {
-                        final course = filtered[index];
-
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.background,
-                            borderRadius: AppDimensions.roundedMd,
-                            border: Border.all(color: AppColors.border),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x05000000),
-                                blurRadius: 6,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () => _showEnrollModal(course),
-                              child: Padding(
-                                padding: const EdgeInsets.all(AppDimensions.spaceMd),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // Visual Header / Banner Art with Gradient and "Butuh Kunci" Badge
-                                    Stack(
-                                      children: [
-                                        ClipRRect(
-                                          borderRadius: AppDimensions.roundedSm,
-                                          child: AppNetworkImage(
-                                            imageUrl: course.imageUrl,
-                                            height: 110,
-                                            width: double.infinity,
-                                            fit: BoxFit.cover,
-                                          ),
-                                        ),
-                                        Positioned(
-                                          bottom: 8,
-                                          left: 8,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withAlpha(240),
-                                              borderRadius: AppDimensions.roundedFull,
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                const Icon(Icons.lock_rounded, size: 12, color: AppColors.primaryDark),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  'Butuh Kunci',
-                                                  style: AppTypography.labelSm.copyWith(
-                                                    color: AppColors.primaryDark,
-                                                    fontWeight: FontWeight.w700,
-                                                    fontSize: 10,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-
-                                    const SizedBox(height: 12),
-
-                                    // Content Info Row
-                                    Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                    decoration: BoxDecoration(
-                                                      color: AppColors.primarySubtle,
-                                                      borderRadius: AppDimensions.roundedFull,
-                                                    ),
-                                                    child: Text(
-                                                      course.code,
-                                                      style: AppTypography.labelSm.copyWith(
-                                                        color: AppColors.primaryDark,
-                                                        fontWeight: FontWeight.w700,
-                                                        fontSize: 10,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  Text(
-                                                    '• ${course.categoryTag}',
-                                                    style: AppTypography.labelSm.copyWith(
-                                                      color: AppColors.textSecondary,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                course.title,
-                                                style: AppTypography.h2.copyWith(fontSize: 16),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                '${course.lecturer} • ${course.sks}',
-                                                style: AppTypography.bodySm.copyWith(fontSize: 12),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Container(
-                                          width: 36,
-                                          height: 36,
-                                          decoration: BoxDecoration(
-                                            color: AppColors.surface,
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(
-                                            Icons.chevron_right_rounded,
-                                            size: 20,
-                                            color: AppColors.textPrimary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTagChip({
+    required String label,
+    required Color bg,
+    required Color fg,
+    bool bordered = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: AppDimensions.roundedFull,
+        border: bordered ? Border.all(color: AppColors.border) : null,
+      ),
+      child: Text(
+        label,
+        style: AppTypography.labelSm.copyWith(
+          color: fg,
+          fontWeight: FontWeight.w600,
+          fontSize: 11,
         ),
       ),
     );

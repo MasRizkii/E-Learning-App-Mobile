@@ -1,9 +1,13 @@
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/models/syllabus_model.dart';
+import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
-import '../../widgets/common/app_logo.dart';
-import '../../widgets/common/app_network_image.dart';
+import '../../core/utils/picked_file_bytes.dart';
+import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/status_popup.dart';
 
 class CreateMaterialScreen extends StatefulWidget {
   final String courseName;
@@ -28,15 +32,13 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
   late final TextEditingController _titleController;
   late final TextEditingController _descController;
   late final TextEditingController _dateController;
-  late final TextEditingController _deadlineContainer;
-
-  bool _hasAssignment = true;
   String? _attachedFileName;
   String? _attachedFileSize;
+  Uint8List? _attachedFileBytes;
+  String? _existingAttachmentUrl;
+  bool _isSaving = false;
   DateTime _sessionDate = DateTime(2026, 9, 21);
 
-  final List<String> _allowedFormats = ['PDF', 'DOCX', 'ZIP'];
-  final Set<String> _selectedFormats = {'PDF', 'DOCX', 'ZIP'};
 
   bool get _isEditing => widget.existingSyllabus != null;
 
@@ -44,25 +46,17 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
   void initState() {
     super.initState();
     final syllabus = widget.existingSyllabus;
-    _selectedWeek = syllabus?.weekNumber ?? 3;
+    _selectedWeek = syllabus?.weekNumber ?? 1;
     _titleController = TextEditingController(
-      text: syllabus?.title ?? (widget.existingSyllabus == null ? 'Sistem Persamaan Linier & Eliminasi Gauss' : ''),
+      text: syllabus?.title ?? '',
     );
     _descController = TextEditingController(
-      text: syllabus?.description ??
-          'Materi minggu ini membahas penyelesaian sistem persamaan linier menggunakan eliminasi Gauss dan Gauss-Jordan. Mahasiswa diharapkan membaca modul bab 3 sebelum sesi laboratorium.',
+      text: syllabus?.description ?? '',
     );
-    _dateController = TextEditingController(text: '${_sessionDate.day} Sep ${_sessionDate.year}');
-    _hasAssignment = syllabus != null ? (syllabus.status == SyllabusStatus.active) : true;
-    _deadlineContainer = TextEditingController(
-      text: '28 Sep 2026, 23:59 WIB',
-    );
-
-    // Initial dummy attachment if not editing
-    if (!_isEditing) {
-      _attachedFileName = 'Modul_Minggu_03_Eliminasi_Gauss.pdf';
-      _attachedFileSize = '4.2 MB';
-    }
+    _dateController = TextEditingController(text: syllabus?.date ?? '');
+    _attachedFileName = syllabus?.attachmentName;
+    _attachedFileSize = syllabus?.attachmentSize;
+    _existingAttachmentUrl = syllabus?.attachmentUrl;
   }
 
   @override
@@ -70,7 +64,6 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
     _titleController.dispose();
     _descController.dispose();
     _dateController.dispose();
-    _deadlineContainer.dispose();
     super.dispose();
   }
 
@@ -78,6 +71,7 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
+        withData: true,
         allowedExtensions: ['pdf', 'ppt', 'pptx', 'docx', 'doc', 'zip', 'png', 'jpg'],
       );
 
@@ -87,27 +81,42 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
         // Validasi batasan berkas 15MB sesuai PRD
         if (file.size > 15 * 1024 * 1024) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Ukuran berkas melebihi batas maksimal 15MB.'),
-              backgroundColor: AppColors.error,
-            ),
+          await showAppStatusPopup(
+            context: context,
+            title: 'Berkas Terlalu Besar',
+            message: 'Ukuran berkas melebihi batas maksimal 15MB.',
+            type: AppStatusPopupType.error,
           );
           return;
         }
 
-        final sizeInMb = (file.size / (1024 * 1024)).toStringAsFixed(1);
+        final bytes = await readPickedFileBytes(file);
+        if (bytes == null) {
+          if (!mounted) return;
+          await showAppStatusPopup(
+            context: context,
+            title: 'Berkas Tidak Terbaca',
+            message: 'Berkas silabus tidak dapat dibaca. Silakan pilih ulang berkas.',
+            type: AppStatusPopupType.error,
+          );
+          return;
+        }
+
+        final sizeInMb = file.size > 1024 * 1024
+            ? '${(file.size / (1024 * 1024)).toStringAsFixed(1)} MB'
+            : '${(file.size / 1024).toStringAsFixed(0)} KB';
         setState(() {
           _attachedFileName = file.name;
-          _attachedFileSize = '$sizeInMb MB';
+          _attachedFileSize = sizeInMb;
+          _attachedFileBytes = bytes;
         });
 
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Berkas silabus "${file.name}" ($sizeInMb MB) berhasil dipilih.'),
-            backgroundColor: const Color(0xFF10B981),
-          ),
+        await showAppStatusPopup(
+          context: context,
+          title: 'Berkas Silabus Dipilih',
+          message: 'Berkas "${file.name}" ($sizeInMb) siap diunggah.',
+          type: AppStatusPopupType.success,
         );
       }
     } catch (e) {
@@ -148,36 +157,61 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
     return months[(month - 1) % 12];
   }
 
-  void _handleSave({bool isDraft = false}) {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _handleSave({bool isDraft = false}) async {
+    if (_isSaving) return;
+    if (!_formKey.currentState!.validate()) {
+      await showAppStatusPopup(
+        context: context,
+        title: 'Kolom Wajib Belum Diisi',
+        message: 'Judul materi wajib diisi terlebih dahulu sebelum menyimpan.',
+        type: AppStatusPopupType.warning,
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
 
     final title = _titleController.text.trim();
     final description = _descController.text.trim().isNotEmpty
         ? _descController.text.trim()
         : 'Materi pembelajaran dan panduan silabus sesi minggu $_selectedWeek.';
 
+    String? uploadedUrl = _existingAttachmentUrl;
+    if (_attachedFileBytes != null && _attachedFileName != null) {
+      final url = await DatabaseService.instance.uploadCourseMaterialFile(
+        courseCode: widget.courseCode,
+        weekNumber: _selectedWeek,
+        fileBytes: _attachedFileBytes!,
+        fileName: _attachedFileName!,
+      );
+      if (url.isNotEmpty) {
+        uploadedUrl = url;
+      }
+    } else if (_attachedFileName == null) {
+      uploadedUrl = null;
+    }
+
+    final existing = widget.existingSyllabus;
     final result = SyllabusModel(
       weekNumber: _selectedWeek,
       date: _dateController.text.trim().isNotEmpty ? _dateController.text.trim() : 'Sep 2026',
       title: title,
       description: description,
-      status: isDraft
-          ? SyllabusStatus.locked
-          : (_hasAssignment ? SyllabusStatus.active : SyllabusStatus.completed),
+      status: isDraft ? SyllabusStatus.locked : SyllabusStatus.active,
+      hasAssignment: existing?.hasAssignment ?? false,
+      deadline: existing?.deadline,
+      attachmentName: _attachedFileName,
+      attachmentSize: _attachedFileSize,
+      attachmentUrl: uploadedUrl,
+      assignmentTitle: existing?.assignmentTitle,
+      assignmentDescription: existing?.assignmentDescription,
+      assignmentFileName: existing?.assignmentFileName,
+      assignmentFileSize: existing?.assignmentFileSize,
+      assignmentFileUrl: existing?.assignmentFileUrl,
     );
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isDraft
-              ? 'Materi minggu $_selectedWeek disimpan sebagai draf.'
-              : (_isEditing
-                  ? 'Materi minggu $_selectedWeek berhasil diperbarui!'
-                  : 'Materi minggu $_selectedWeek berhasil dipublikasikan!'),
-        ),
-        backgroundColor: isDraft ? AppColors.textSecondary : const Color(0xFF10B981),
-      ),
-    );
+    if (!mounted) return;
+    setState(() => _isSaving = false);
 
     Navigator.of(context).pop(result);
   }
@@ -188,35 +222,11 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.surface,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: AppColors.textPrimary),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Row(
-          children: [
-            const AppLogo(size: 28),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _isEditing ? 'Edit Materi' : 'Tambah Materi',
-                style: AppTypography.h2.copyWith(fontSize: 17),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: AppDimensions.screenMargin),
-            child: CircleAvatar(
-              radius: 17,
-              backgroundImage: NetworkImage('https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80'),
-            ),
-          ),
-        ],
+      appBar: AppTopBar(
+        title: _isEditing ? 'Edit Materi' : 'Tambah Materi',
+        subtitle: '${widget.courseName} • ${widget.courseCode}',
+        showBack: true,
+        onBack: () => Navigator.of(context).pop(),
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -573,6 +583,8 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
                           setState(() {
                             _attachedFileName = null;
                             _attachedFileSize = null;
+                            _attachedFileBytes = null;
+                            _existingAttachmentUrl = null;
                           });
                         },
                       ),
@@ -582,131 +594,6 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
               ],
 
               const SizedBox(height: AppDimensions.spaceLg),
-
-              // Assignment Section Card (Wajibkan Pengumpulan Tugas)
-              Container(
-                padding: const EdgeInsets.all(AppDimensions.spaceLg),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: AppDimensions.roundedMd,
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: AppColors.primarySubtle,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.assignment_outlined, color: AppColors.primaryDark, size: 18),
-                            ),
-                            const SizedBox(width: 10),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Wajibkan Pengumpulan Tugas',
-                                  style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                                Text(
-                                  'Mahasiswa mengunggah berkas solusi',
-                                  style: AppTypography.bodySm.copyWith(fontSize: 12),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        Switch.adaptive(
-                          value: _hasAssignment,
-                          activeThumbColor: AppColors.primary,
-                          activeTrackColor: AppColors.primarySubtle,
-                          onChanged: (val) {
-                            setState(() {
-                              _hasAssignment = val;
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-
-                    if (_hasAssignment) ...[
-                      const Divider(height: 24),
-
-                      // Deadline Field
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Batas Waktu Pengumpulan (Deadline)',
-                          style: AppTypography.labelSm.copyWith(
-                            color: AppColors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      TextFormField(
-                        controller: _deadlineContainer,
-                        style: AppTypography.bodyMd,
-                        decoration: const InputDecoration(
-                          hintText: 'Contoh: 28 Sep 2026, 23:59 WIB',
-                          prefixIcon: Icon(Icons.schedule_rounded, size: 18, color: AppColors.textSecondary),
-                        ),
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Format Berkas yang Diizinkan (Chips)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Format Berkas yang Diizinkan',
-                          style: AppTypography.labelSm.copyWith(
-                            color: AppColors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        children: _allowedFormats.map((fmt) {
-                          final isSelected = _selectedFormats.contains(fmt);
-                          return FilterChip(
-                            label: Text(fmt),
-                            selected: isSelected,
-                            onSelected: (selected) {
-                              setState(() {
-                                if (selected) {
-                                  _selectedFormats.add(fmt);
-                                } else {
-                                  _selectedFormats.remove(fmt);
-                                }
-                              });
-                            },
-                            selectedColor: AppColors.primarySubtle,
-                            checkmarkColor: AppColors.primaryDark,
-                            labelStyle: AppTypography.labelSm.copyWith(
-                              color: isSelected ? AppColors.primaryDark : AppColors.textSecondary,
-                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                            backgroundColor: AppColors.surface,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: AppDimensions.roundedFull,
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
 
               const SizedBox(height: AppDimensions.space2Xl),
 

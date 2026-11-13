@@ -14,6 +14,10 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cachePx = (size * MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0))
+        .round()
+        .clamp(32, 256);
+
     // Memory-decoded official UNWAHAS logo (works seamlessly in Flutter Web & Mobile without asset loading delay)
     final logoWidget = SizedBox(
       width: size,
@@ -22,12 +26,15 @@ class AppLogo extends StatelessWidget {
         AppAssets.logoUnwahasBytes,
         width: size,
         height: size,
+        cacheWidth: cachePx,
+        gaplessPlayback: true,
         fit: BoxFit.contain,
         errorBuilder: (context, error, stackTrace) {
           return Image.asset(
             AppAssets.logoUnwahasPath,
             width: size,
             height: size,
+            cacheWidth: cachePx,
             fit: BoxFit.contain,
           );
         },
