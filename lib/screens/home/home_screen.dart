@@ -5,6 +5,7 @@ import '../../core/models/user_model.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/theme/theme.dart';
+import '../../widgets/common/home_skeleton.dart';
 import '../../widgets/home/course_card.dart';
 import '../../widgets/home/home_header.dart';
 import '../../widgets/home/schedule_card.dart';
@@ -13,16 +14,25 @@ class HomeScreen extends StatelessWidget {
   final List<ScheduleModel> schedules;
   final List<CourseModel> courses;
   final VoidCallback? onSeeAllSchedule;
+  final bool isLoading;
 
   const HomeScreen({
     super.key,
     this.schedules = ScheduleModel.dummyToday,
     this.courses = CourseModel.dummyList,
     this.onSeeAllSchedule,
+    this.isLoading = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (isLoading && courses.isEmpty) {
+      return const Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(child: HomeSkeleton()),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       floatingActionButton: FloatingActionButton.extended(

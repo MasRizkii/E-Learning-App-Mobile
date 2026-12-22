@@ -244,6 +244,8 @@ void main() {
     );
 
     expect(find.text('Jordan Pratama'), findsOneWidget);
+    expect(find.text('NIM: TIK2023001'), findsOneWidget);
+    expect(find.text('jordan@universitas.ac.id'), findsOneWidget);
     expect(find.text('Teknik Informatika'), findsOneWidget);
     expect(find.text('Total KRS'), findsOneWidget);
     expect(find.text('Tugas Selesai'), findsOneWidget);
@@ -462,7 +464,7 @@ void main() {
     expect(find.text('Ganjil 2026/2027'), findsOneWidget);
     expect(find.text('Teknik Informatika'), findsWidgets);
     expect(find.text('Metode Numerik'), findsOneWidget);
-    expect(find.text('Ambil Kursus Ini'), findsWidgets);
+    expect(find.text('Ambil Kursus'), findsWidgets);
     // Dummy courses have requiresEnrollment == false, so no lock badge appears.
     expect(find.text('Butuh Kunci'), findsNothing);
 
@@ -483,7 +485,7 @@ void main() {
     expect(find.text('Metode Numerik'), findsOneWidget);
 
     // Tap a course card CTA to open enrollment modal
-    await tester.tap(find.text('Ambil Kursus Ini').first);
+    await tester.tap(find.text('Ambil Kursus').first);
     await tester.pumpAndSettle();
 
     expect(find.text('Pendaftaran Kursus Prodi'), findsOneWidget);
@@ -1194,5 +1196,177 @@ void main() {
 
     expect(model.studentName, 'Rizki Ramadhani');
     expect(model.studentNim, '23103041087');
+  });
+
+  testWidgets('Skeleton widgets render properly during loading states', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                CourseListSkeleton(itemCount: 2),
+                StudentListSkeleton(itemCount: 2),
+                ChatbotTypingSkeleton(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.byType(ShimmerEffect), findsWidgets);
+    expect(find.byType(SkeletonBox), findsWidgets);
+    expect(find.text('Asisten AI sedang berpikir...'), findsOneWidget);
+  });
+
+  testWidgets('ProfileStatCard never overflows on small screens with long badges', (tester) async {
+    tester.view.physicalSize = const Size(320, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: const [
+                Expanded(
+                  child: ProfileStatCard(
+                    icon: Icons.book,
+                    badgeText: 'KRS Aktif (3 Matkul Sangat Panjang Sekali)',
+                    badgeBg: AppColors.primarySubtle,
+                    badgeFg: AppColors.primaryDark,
+                    statValue: '24',
+                    statLabel: 'Total KRS SKS',
+                  ),
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: ProfileStatCard(
+                    icon: Icons.check,
+                    badgeText: 'Terkumpul Sangat Lengkap Sekali',
+                    badgeBg: AppColors.successBg,
+                    badgeFg: AppColors.successText,
+                    statValue: '12',
+                    statLabel: 'Tugas Selesai',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('24'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+  });
+
+  testWidgets(
+      'DosenCourseDetailScreen renders syllabus cards without horizontal overflow on narrow screens',
+      (tester) async {
+    tester.view.physicalSize = const Size(340, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const samplePngUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        onGenerateRoute: AppRoutes.onGenerateRoute,
+        home: const DosenCourseDetailScreen(
+          courseName: 'Tugas Akhir Semester Ganjil',
+          courseCode: 'TIK2610D',
+          sks: '4 SKS',
+          imageUrl: samplePngUri,
+          studentCount: 120,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Ada Tugas'), findsWidgets);
+    expect(find.text('Data Mahasiswa'), findsOneWidget);
+  });
+
+  testWidgets(
+      'CourseDetailScreen handles empty syllabus without infinite skeleton or overflow on narrow screens',
+      (tester) async {
+    tester.view.physicalSize = const Size(340, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const samplePngUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        onGenerateRoute: AppRoutes.onGenerateRoute,
+        home: const CourseDetailScreen(
+          courseName: 'Realita Virtual',
+          courseCode: 'TIK2610J',
+          imageUrl: samplePngUri,
+          syllabi: [],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(CourseDetailSkeleton), findsNothing);
+    expect(find.text('Belum ada materi kuliah'), findsOneWidget);
+  });
+
+  test('ChatbotService enforces kuliah and e-learning scope and refuses off-topic prompts', () async {
+    final studentPrompt = ChatbotService.instance.defaultSystemPrompt;
+    final dosenPrompt = ChatbotService(personaRole: ChatbotPersonaRole.dosen).defaultSystemPrompt;
+
+    expect(studentPrompt, contains('CAKUPAN TOPIK YANG BOLEH DIJAWAB'));
+    expect(studentPrompt, contains('BATASAN KETAT'));
+    expect(studentPrompt, contains('E-Learning UNWAHAS'));
+    expect(studentPrompt, contains('TOLAK DENGAN SOPAN'));
+    expect(dosenPrompt, contains('Dosen UNWAHAS'));
+    expect(dosenPrompt, contains('RPS'));
+
+    final thesisReply = await ChatbotService.instance.sendMessage(
+      prompt: 'Bagaimana cara menyusun tinjauan pustaka skripsi dan sitasi jurnal?',
+    );
+    expect(thesisReply, contains('Karya Ilmiah'));
+    expect(thesisReply, isNot(contains('hanya dapat menjawab pertanyaan yang berkaitan dengan')));
+
+    final framedAcademicReply = await ChatbotService.instance.sendMessage(
+      prompt: 'studi kasus resep makanan sehat untuk tugas kuliah gizi',
+    );
+    expect(framedAcademicReply, isNot(contains('hanya dapat menjawab pertanyaan yang berkaitan dengan')));
+
+    final recipeRefusal = await ChatbotService.instance.sendMessage(
+      prompt: 'kasih resep nasi goreng spesial buat makan malam',
+    );
+    expect(recipeRefusal, contains('hanya dapat menjawab pertanyaan yang berkaitan dengan'));
+
+    final gameRefusal = await ChatbotService.instance.sendMessage(
+      prompt: 'rekomendasi build item mobile legends tersakit',
+    );
+    expect(gameRefusal, contains('hanya dapat menjawab pertanyaan yang berkaitan dengan'));
   });
 }

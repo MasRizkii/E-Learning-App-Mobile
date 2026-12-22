@@ -11,6 +11,7 @@ import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 import '../../widgets/common/status_badge.dart';
 import '../../widgets/course/weekly_syllabus_card.dart';
 import '../materials/material_detail_screen.dart';
@@ -48,6 +49,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   String? _resolvedLecturer;
   String? _resolvedLecturerAvatarUrl;
   String? _lecturerId;
+  late bool _isLoading;
 
   String _lecturerInitials(String name) {
     final clean = name
@@ -66,12 +68,31 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     _resolvedDescription = widget.description;
     _resolvedLecturer = widget.lecturerName;
     _resolvedLecturerAvatarUrl = AuthService.instance.resolveAvatarUrl(widget.lecturerAvatarUrl);
-    _loadCourseMetadata();
+    final hasCustomSyllabi =
+        !identical(widget.syllabi, SyllabusModel.dummySyllabus);
+    _isLoading = SupabaseConfig.client != null &&
+        !hasCustomSyllabi &&
+        _effectiveSyllabi.isEmpty &&
+        !DatabaseService.instance.hasMaterialsLoadedForCourse(widget.courseCode);
     _subscribeCourseAndLecturerRealtime();
-    DatabaseService.instance.refreshMaterials();
+    _loadInitialData();
     _materialsSubscription = DatabaseService.instance.materialsStream.listen((_) {
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> _loadInitialData() async {
+    try {
+      await Future.wait([
+        DatabaseService.instance.refreshMaterialsForCourse(widget.courseCode),
+        _loadCourseMetadata(),
+      ]).timeout(const Duration(seconds: 6));
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   void _subscribeCourseAndLecturerRealtime() {
@@ -173,7 +194,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   List<SyllabusModel> get _effectiveSyllabi {
-    if (widget.syllabi.isNotEmpty && widget.syllabi != SyllabusModel.dummySyllabus) {
+    if (!identical(widget.syllabi, SyllabusModel.dummySyllabus)) {
       return widget.syllabi;
     }
     return DatabaseService.instance.getSyllabusForCourse(widget.courseCode);
@@ -204,13 +225,26 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ));
     }).length;
 
+    if (_isLoading && syllabiList.isEmpty) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppTopBar(
+          showBack: true,
+          onBack: _handleBack,
+        ),
+        body: const CourseDetailSkeleton(),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppTopBar(
         showBack: true,
         onBack: _handleBack,
       ),
-      body: SingleChildScrollView(
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -325,10 +359,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   const SizedBox(height: AppDimensions.spaceLg),
 
                   // Tab Navigation Pills
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       _buildTabPill(index: 0, label: 'Materi (${syllabiList.length})'),
-                      const SizedBox(width: 8),
                       _buildTabPill(index: 1, label: 'Pengumuman'),
                     ],
                   ),
@@ -340,7 +375,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Pengumuman Kelas', style: AppTypography.h2.copyWith(fontSize: 18)),
+                        Expanded(
+                          child: Text('Pengumuman Kelas', style: AppTypography.h2.copyWith(fontSize: 18)),
+                        ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
@@ -400,14 +438,17 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Materi Perkuliahan', style: AppTypography.h2.copyWith(fontSize: 18)),
-                            const SizedBox(height: 2),
-                            Text('Kurikulum semester ganjil', style: AppTypography.bodySm),
-                          ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Materi Perkuliahan', style: AppTypography.h2.copyWith(fontSize: 18)),
+                              const SizedBox(height: 2),
+                              Text('Kurikulum semester ganjil', style: AppTypography.bodySm),
+                            ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                           decoration: BoxDecoration(
@@ -436,7 +477,34 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     const SizedBox(height: AppDimensions.spaceLg),
 
                     // Weekly Curriculum List
-                    ListView.separated(
+                    if (syllabiList.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(28),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: AppDimensions.roundedMd,
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Column(
+                          children: [
+                            const Icon(Icons.menu_book_outlined, size: 36, color: AppColors.textSecondary),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Belum ada materi kuliah',
+                              style: AppTypography.labelLg.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Dosen pengampu belum mengunggah silabus atau materi untuk mata kuliah ini.',
+                              textAlign: TextAlign.center,
+                              style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      ListView.separated(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       itemCount: syllabiList.length,
@@ -482,6 +550,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -524,12 +593,18 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              StatusBadge(label: tag, variant: tagVariant),
-              Text(date, style: AppTypography.bodySm.copyWith(fontSize: 11)),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                StatusBadge(label: tag, variant: tagVariant),
+                Text(date, style: AppTypography.bodySm.copyWith(fontSize: 11)),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           Text(
@@ -552,12 +627,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             children: [
               const Icon(Icons.person_outline_rounded, size: 14, color: AppColors.primaryDark),
               const SizedBox(width: 4),
-              Text(
-                author,
-                style: AppTypography.labelSm.copyWith(
-                  color: AppColors.primaryDark,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11,
+              Expanded(
+                child: Text(
+                  author,
+                  style: AppTypography.labelSm.copyWith(
+                    color: AppColors.primaryDark,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                  ),
                 ),
               ),
             ],

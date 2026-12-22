@@ -173,15 +173,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Future<void> _loadAcademicNotifications() async {
-    final client = SupabaseConfig.client;
-    if (client == null) return;
+    if (SupabaseConfig.client == null) return;
 
     try {
-      final rows = await client
-          .from('course_materials')
-          .select('id, course_code, course_title, title, is_assignment, deadline, created_at')
-          .order('created_at', ascending: false)
-          .limit(20);
+      final rows = await DatabaseService.instance.fetchRecentAcademicMaterials(limit: 20);
       if (!mounted) return;
 
       setState(() {
@@ -282,8 +277,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             ),
         ],
       ),
-      body: Column(
-        children: [
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
           // Filter Tabs
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppDimensions.screenMargin, vertical: 8),
@@ -362,9 +359,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
                       return ListView.separated(
                         physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppDimensions.screenMargin,
-                          vertical: 8,
+                        padding: const EdgeInsets.fromLTRB(
+                          AppDimensions.screenMargin,
+                          8,
+                          AppDimensions.screenMargin,
+                          24,
                         ),
                         itemCount: _filteredList.length,
                         separatorBuilder: (context, index) => const SizedBox(height: 12),
@@ -509,6 +508,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   ),
           ),
         ],
+      ),
       ),
     );
   }

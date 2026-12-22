@@ -6,10 +6,11 @@ import '../../core/models/course_enrollment_model.dart';
 import '../../core/models/course_model.dart';
 import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
-import '../../widgets/common/app_network_image.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 import '../../widgets/common/status_popup.dart';
 import '../../widgets/course/course_enroll_bottom_sheet.dart';
+import '../../widgets/course/explore_course_card.dart';
 
 /// Katalog eksplorasi mata kuliah UNWAHAS (menggabungkan pencarian + filter prodi
 /// dengan tampilan card bergaya katalog program studi).
@@ -258,8 +259,10 @@ class _ExploreCoursesScreenState extends State<ExploreCoursesScreen> {
             ? (widget.onBackToHome ?? () => Navigator.of(context).maybePop())
             : null,
       ),
-      body: Column(
-        children: [
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
           Container(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
             decoration: const BoxDecoration(
@@ -360,9 +363,7 @@ class _ExploreCoursesScreenState extends State<ExploreCoursesScreen> {
               onRefresh: _loadData,
               color: AppColors.primary,
               child: _isLoading && _courses.isEmpty
-                  ? const Center(
-                      child: CircularProgressIndicator(color: AppColors.primary),
-                    )
+                  ? const CourseListSkeleton()
                   : ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.all(20),
@@ -421,7 +422,13 @@ class _ExploreCoursesScreenState extends State<ExploreCoursesScreen> {
                           ...filtered.map(
                             (course) => Padding(
                               padding: const EdgeInsets.only(bottom: 16),
-                              child: _buildProdiStyleCourseCard(course),
+                              child: ExploreCourseCard(
+                                course: course,
+                                isEnrolled: _isCourseEnrolled(course.courseCode),
+                                onTap: () => _isCourseEnrolled(course.courseCode)
+                                    ? _showAlreadyEnrolledAlert(course)
+                                    : _handleEnroll(course),
+                              ),
                             ),
                           ),
                       ],
@@ -429,6 +436,7 @@ class _ExploreCoursesScreenState extends State<ExploreCoursesScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -463,438 +471,6 @@ class _ExploreCoursesScreenState extends State<ExploreCoursesScreen> {
             style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildProdiStyleCourseCard(CourseModel course) {
-    final isEnrolled = _isCourseEnrolled(course.courseCode);
-    final sksLabel =
-        course.sks.isNotEmpty ? course.sks : '${course.sksValue} SKS';
-    final hasImage = course.imageUrl.trim().isNotEmpty;
-    final hasAvatar =
-        course.lecturerAvatarUrl != null &&
-        course.lecturerAvatarUrl!.trim().isNotEmpty;
-
-    return GestureDetector(
-      onTap: () => isEnrolled
-          ? _showAlreadyEnrolledAlert(course)
-          : _handleEnroll(course),
-      child: Container(
-        decoration: BoxDecoration(
-          color: isEnrolled ? AppColors.surfaceSunken : AppColors.surface,
-          borderRadius: AppDimensions.roundedMd,
-          border: Border.all(
-            color: isEnrolled ? AppColors.border : AppColors.border,
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x05111827),
-              blurRadius: 8,
-              offset: Offset(0, 2),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Banner Gambar Mata Kuliah (Style Prodi)
-            Stack(
-              children: [
-                SizedBox(
-                  height: 132,
-                  width: double.infinity,
-                  child: hasImage
-                      ? ColorFiltered(
-                          colorFilter: isEnrolled
-                              ? const ColorFilter.matrix(<double>[
-                                  0.2126, 0.7152, 0.0722, 0, 0,
-                                  0.2126, 0.7152, 0.0722, 0, 0,
-                                  0.2126, 0.7152, 0.0722, 0, 0,
-                                  0, 0, 0, 1, 0,
-                                ])
-                              : const ColorFilter.mode(
-                                  Colors.transparent,
-                                  BlendMode.multiply,
-                                ),
-                          child: AppNetworkImage(
-                            imageUrl: course.imageUrl,
-                            width: double.infinity,
-                            height: 132,
-                            fit: BoxFit.cover,
-                            placeholderIcon: Icons.school_outlined,
-                          ),
-                        )
-                      : Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: isEnrolled
-                                  ? [
-                                      AppColors.textTertiary,
-                                      AppColors.textSecondary,
-                                    ]
-                                  : [
-                                      AppColors.primaryDark,
-                                      AppColors.primary,
-                                    ],
-                            ),
-                          ),
-                          child: const Center(
-                            child: Icon(
-                              Icons.menu_book_rounded,
-                              size: 42,
-                              color: Colors.white54,
-                            ),
-                          ),
-                        ),
-                ),
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withAlpha(75),
-                          Colors.transparent,
-                          Colors.black.withAlpha(isEnrolled ? 150 : 120),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 12,
-                  left: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withAlpha(165),
-                      borderRadius: AppDimensions.roundedFull,
-                    ),
-                    child: Text(
-                      course.courseCode,
-                      style: AppTypography.labelSm.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                  ),
-                ),
-                if (isEnrolled)
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.successBg,
-                        borderRadius: AppDimensions.roundedFull,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.check_circle_rounded,
-                            size: 13,
-                            color: AppColors.successText,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Sudah Diambil',
-                            style: AppTypography.labelSm.copyWith(
-                              color: AppColors.successText,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                else if (course.requiresEnrollment)
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.warningBg,
-                        borderRadius: AppDimensions.roundedFull,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.lock_outline_rounded,
-                            size: 13,
-                            color: AppColors.warningText,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Butuh Kunci',
-                            style: AppTypography.labelSm.copyWith(
-                              color: AppColors.warningText,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      _buildTagChip(
-                        label: sksLabel,
-                        bg: isEnrolled
-                            ? AppColors.border
-                            : AppColors.primarySubtle,
-                        fg: isEnrolled
-                            ? AppColors.textSecondary
-                            : AppColors.primaryDark,
-                      ),
-                      if (course.programStudi.trim().isNotEmpty)
-                        _buildTagChip(
-                          label: course.programStudi,
-                          bg: AppColors.background,
-                          fg: AppColors.textSecondary,
-                          bordered: true,
-                        ),
-                      _buildTagChip(
-                        label: 'Semester ${course.semester}',
-                        bg: AppColors.background,
-                        fg: AppColors.textSecondary,
-                        bordered: true,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    course.name,
-                    style: AppTypography.h2.copyWith(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: isEnrolled
-                          ? AppColors.textSecondary
-                          : AppColors.textPrimary,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      ClipOval(
-                        child: SizedBox(
-                          width: 26,
-                          height: 26,
-                          child: hasAvatar
-                              ? AppNetworkImage(
-                                  imageUrl: course.lecturerAvatarUrl!.trim(),
-                                  width: 26,
-                                  height: 26,
-                                  fit: BoxFit.cover,
-                                  placeholderIcon: Icons.person_outline_rounded,
-                                )
-                              : Container(
-                                  color: isEnrolled
-                                      ? AppColors.border
-                                      : AppColors.primarySubtle,
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    course.lecturerInitials,
-                                    style: AppTypography.labelSm.copyWith(
-                                      color: isEnrolled
-                                          ? AppColors.textSecondary
-                                          : AppColors.primaryDark,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          course.lecturer,
-                          style: AppTypography.bodySm.copyWith(
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.background,
-                      borderRadius: AppDimensions.roundedSm,
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.schedule_rounded,
-                              size: 14,
-                              color: AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                course.scheduleTime.isNotEmpty
-                                    ? course.scheduleTime
-                                    : 'Jadwal menyusul',
-                                style: AppTypography.bodySm.copyWith(
-                                  fontSize: 12,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.meeting_room_outlined,
-                              size: 14,
-                              color: AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                course.room.isNotEmpty
-                                    ? course.room
-                                    : 'Ruang perkuliahan',
-                                style: AppTypography.bodySm.copyWith(
-                                  fontSize: 12,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const Icon(
-                              Icons.groups_outlined,
-                              size: 14,
-                              color: AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${course.studentCount}/${course.capacity} Mhs',
-                              style: AppTypography.labelSm.copyWith(
-                                color: AppColors.textSecondary,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 44,
-                    child: ElevatedButton.icon(
-                      onPressed: () => isEnrolled
-                          ? _showAlreadyEnrolledAlert(course)
-                          : _handleEnroll(course),
-                      style: ElevatedButton.styleFrom(
-                        elevation: 0,
-                        backgroundColor: isEnrolled
-                            ? AppColors.border
-                            : AppColors.primary,
-                        foregroundColor: isEnrolled
-                            ? AppColors.textSecondary
-                            : Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: AppDimensions.roundedSm,
-                        ),
-                      ),
-                      icon: Icon(
-                        isEnrolled
-                            ? Icons.check_circle_outline_rounded
-                            : (course.requiresEnrollment
-                                  ? Icons.vpn_key_outlined
-                                  : Icons.add_circle_outline_rounded),
-                        size: 18,
-                      ),
-                      label: Text(
-                        isEnrolled ? 'Sudah Diambil' : 'Ambil Kursus Ini',
-                        style: AppTypography.labelMd.copyWith(
-                          color: isEnrolled
-                              ? AppColors.textSecondary
-                              : Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTagChip({
-    required String label,
-    required Color bg,
-    required Color fg,
-    bool bordered = false,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: AppDimensions.roundedFull,
-        border: bordered ? Border.all(color: AppColors.border) : null,
-      ),
-      child: Text(
-        label,
-        style: AppTypography.labelSm.copyWith(
-          color: fg,
-          fontWeight: FontWeight.w600,
-          fontSize: 11,
-        ),
       ),
     );
   }

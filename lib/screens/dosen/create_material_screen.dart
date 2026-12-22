@@ -1,11 +1,10 @@
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/models/syllabus_model.dart';
 import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
-import '../../core/utils/picked_file_bytes.dart';
+import '../../core/utils/app_file_picker.dart';
 import '../../widgets/common/app_top_bar.dart';
 import '../../widgets/common/status_popup.dart';
 
@@ -69,56 +68,34 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
 
   void _pickFile() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        withData: true,
-        allowedExtensions: ['pdf', 'ppt', 'pptx', 'docx', 'doc', 'zip', 'png', 'jpg'],
+      final picked = await pickValidatedFile(
+        allowedExtensions: const ['pdf', 'ppt', 'pptx', 'docx', 'doc', 'zip', 'png', 'jpg'],
+        maxBytes: 15 * 1024 * 1024,
+        oversizedMessage: 'Ukuran berkas melebihi batas maksimal 15MB.',
+        unreadableMessage: 'Berkas silabus tidak dapat dibaca. Silakan pilih ulang berkas.',
       );
+      if (picked == null || !mounted) return;
 
-      if (result != null && result.files.isNotEmpty) {
-        final file = result.files.first;
+      setState(() {
+        _attachedFileName = picked.name;
+        _attachedFileSize = picked.formattedSize;
+        _attachedFileBytes = picked.bytes;
+      });
 
-        // Validasi batasan berkas 15MB sesuai PRD
-        if (file.size > 15 * 1024 * 1024) {
-          if (!mounted) return;
-          await showAppStatusPopup(
-            context: context,
-            title: 'Berkas Terlalu Besar',
-            message: 'Ukuran berkas melebihi batas maksimal 15MB.',
-            type: AppStatusPopupType.error,
-          );
-          return;
-        }
-
-        final bytes = await readPickedFileBytes(file);
-        if (bytes == null) {
-          if (!mounted) return;
-          await showAppStatusPopup(
-            context: context,
-            title: 'Berkas Tidak Terbaca',
-            message: 'Berkas silabus tidak dapat dibaca. Silakan pilih ulang berkas.',
-            type: AppStatusPopupType.error,
-          );
-          return;
-        }
-
-        final sizeInMb = file.size > 1024 * 1024
-            ? '${(file.size / (1024 * 1024)).toStringAsFixed(1)} MB'
-            : '${(file.size / 1024).toStringAsFixed(0)} KB';
-        setState(() {
-          _attachedFileName = file.name;
-          _attachedFileSize = sizeInMb;
-          _attachedFileBytes = bytes;
-        });
-
-        if (!mounted) return;
-        await showAppStatusPopup(
-          context: context,
-          title: 'Berkas Silabus Dipilih',
-          message: 'Berkas "${file.name}" ($sizeInMb) siap diunggah.',
-          type: AppStatusPopupType.success,
-        );
-      }
+      await showAppStatusPopup(
+        context: context,
+        title: 'Berkas Silabus Dipilih',
+        message: 'Berkas "${picked.name}" (${picked.formattedSize}) siap diunggah.',
+        type: AppStatusPopupType.success,
+      );
+    } on AppFilePickException catch (e) {
+      if (!mounted) return;
+      await showAppStatusPopup(
+        context: context,
+        title: e.title,
+        message: e.message,
+        type: AppStatusPopupType.error,
+      );
     } catch (e) {
       debugPrint('Error picking file: $e');
     }
@@ -389,7 +366,6 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
                               decoration: const InputDecoration(
                                 prefixIcon: Icon(Icons.calendar_today_rounded, size: 18, color: AppColors.textSecondary),
                                 fillColor: AppColors.background,
-                                filled: true,
                               ),
                             ),
                           ),
@@ -417,7 +393,6 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
                   hintText: 'Contoh: Sistem Persamaan Linier & Eliminasi Gauss',
                   prefixIcon: Icon(Icons.topic_outlined, size: 20, color: AppColors.textSecondary),
                   fillColor: AppColors.background,
-                  filled: true,
                 ),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {
@@ -452,7 +427,6 @@ class _CreateMaterialScreenState extends State<CreateMaterialScreen> {
                 decoration: const InputDecoration(
                   hintText: 'Tuliskan deskripsi materi, panduan bacaan, atau instruksi praktikum untuk mahasiswa...',
                   fillColor: AppColors.background,
-                  filled: true,
                 ),
               ),
 

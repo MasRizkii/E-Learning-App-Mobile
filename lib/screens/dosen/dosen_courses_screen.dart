@@ -6,6 +6,7 @@ import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 import '../../widgets/common/status_popup.dart';
 
 class DosenCoursesScreen extends StatefulWidget {
@@ -13,6 +14,7 @@ class DosenCoursesScreen extends StatefulWidget {
   final VoidCallback? onAddCourse;
   final ValueChanged<CourseModel>? onCourseAdded;
   final Future<void> Function()? onRefresh;
+  final bool isLoading;
 
   const DosenCoursesScreen({
     super.key,
@@ -20,6 +22,7 @@ class DosenCoursesScreen extends StatefulWidget {
     this.onAddCourse,
     this.onCourseAdded,
     this.onRefresh,
+    this.isLoading = false,
   });
 
   @override
@@ -61,7 +64,7 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
         courseTitle: course.title,
         material: result,
       );
-      await DatabaseService.instance.refreshMaterials();
+      await DatabaseService.instance.refreshMaterialsForCourse(course.code);
       if (!mounted) return;
       await showAppStatusPopup(
         context: context,
@@ -87,16 +90,28 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
     }
   }
 
-  Widget _buildHeader(BuildContext context) {
-    return const AppTopBar(
-      title: 'Mata Kuliah Diampu',
-      subtitle: 'Universitas Wahid Hasyim',
-      useSafeArea: false,
-    );
-  }
+  static const _topBar = AppTopBar(
+    title: 'Mata Kuliah Diampu',
+    subtitle: 'Universitas Wahid Hasyim',
+    useSafeArea: false,
+  );
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isLoading && widget.courses.isEmpty) {
+      return const Material(
+        color: AppColors.surface,
+        child: SizedBox.expand(
+          child: Column(
+            children: [
+              _topBar,
+              Expanded(child: CourseListSkeleton()),
+            ],
+          ),
+        ),
+      );
+    }
+
     final filtered = _filteredCourses;
 
     return Material(
@@ -104,7 +119,7 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
       child: SizedBox.expand(
         child: Column(
         children: [
-          _buildHeader(context),
+          _topBar,
           Expanded(
             child: RefreshIndicator(
               onRefresh: widget.onRefresh ?? () async {},
@@ -369,7 +384,10 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -386,12 +404,10 @@ class _DosenCoursesScreenState extends State<DosenCoursesScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
                         Text(
                           course.sks,
                           style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary),
                         ),
-                        const SizedBox(width: 8),
                         Text(
                           '• ${course.programStudi}',
                           style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary),

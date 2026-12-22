@@ -10,6 +10,7 @@ import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 import '../../widgets/common/logout_dialog.dart';
 import '../../widgets/profile/profile_menu_item.dart';
 import '../../widgets/profile/profile_stat_card.dart';
@@ -27,6 +28,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int? _activeCourseCount;
   int? _totalSks;
   int? _completedTaskCount;
+  bool _isLoading = SupabaseConfig.client != null && AuthService.instance.cachedProfile == null;
   StreamSubscription<List<CourseEnrollmentModel>>? _enrollmentsSubscription;
   StreamSubscription<List<SubmissionModel>>? _submissionsSubscription;
 
@@ -103,11 +105,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _activeCourseCount = enrolledCourses.length;
           _totalSks = totalSks;
           _completedTaskCount = mySubs;
+          _isLoading = false;
           if (resolvedAvatar != null) _avatarUrl = resolvedAvatar;
         });
       }
     } catch (_) {
       // Fallback defaults remain available when storage or profile query fails.
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -121,6 +127,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading && _profile == null) {
+      return const Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppTopBar(
+          title: 'Profil Mahasiswa',
+          subtitle: 'Universitas Wahid Hasyim',
+        ),
+        body: ProfileSkeleton(),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: const AppTopBar(
@@ -180,6 +197,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ? _profile!.namaLengkap
                         : (SupabaseConfig.client == null ? 'Jordan Pratama' : 'Mahasiswa UNWAHAS'),
                     style: AppTypography.h1.copyWith(fontSize: 22),
+                    textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 4),
                   Builder(builder: (context) {
@@ -192,9 +210,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     final effectiveNim = (_profile?.identifierId.isNotEmpty ?? false)
                         ? _profile!.identifierId
                         : (SupabaseConfig.client == null ? 'TIK2023001' : '-');
-                    return Text(
-                      'NIM: $effectiveNim • $effectiveEmail',
-                      style: AppTypography.bodySm,
+                    return Column(
+                      children: [
+                        Text(
+                          'NIM: $effectiveNim',
+                          style: AppTypography.bodySm.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          effectiveEmail,
+                          style: AppTypography.bodySm,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
                     );
                   }),
                   const SizedBox(height: 10),
@@ -234,7 +266,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: ProfileStatCard(
                     icon: Icons.auto_stories_rounded,
                     badgeText: (_activeCourseCount != null && _activeCourseCount! > 0)
-                        ? 'KRS Aktif (${_activeCourseCount!} Matkul)'
+                        ? '${_activeCourseCount!} Matkul'
                         : 'KRS Aktif',
                     badgeBg: AppColors.primarySubtle,
                     badgeFg: AppColors.primaryDark,

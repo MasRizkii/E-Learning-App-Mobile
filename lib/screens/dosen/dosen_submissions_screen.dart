@@ -4,8 +4,10 @@ import '../../core/models/submission_model.dart';
 import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 import '../../widgets/common/status_badge.dart';
 import '../../widgets/common/status_popup.dart';
+import '../../widgets/dosen/grade_submission_sheet.dart';
 
 class DosenSubmissionsScreen extends StatefulWidget {
   final String? courseCode;
@@ -43,250 +45,7 @@ class _DosenSubmissionsScreenState extends State<DosenSubmissionsScreen> {
   }
 
   void _openGradingModal(SubmissionModel submission) {
-    final gradeController = TextEditingController(
-      text: submission.grade != null ? submission.grade!.toStringAsFixed(0) : '',
-    );
-    final feedbackController = TextEditingController(
-      text: submission.feedback ?? '',
-    );
-
-    final formKey = GlobalKey<FormState>();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
-              ),
-              child: Container(
-                decoration: const BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(AppDimensions.radiusLg)),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                child: SingleChildScrollView(
-                  child: Form(
-                    key: formKey,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Drag Handle
-                        Center(
-                          child: Container(
-                            width: 38,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: AppColors.border,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-
-                        // Title & Student Info
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Penilaian Tugas Mahasiswa',
-                                  style: AppTypography.h2.copyWith(fontSize: 18),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${submission.studentName} (${submission.studentNim.trim().isNotEmpty ? submission.studentNim.trim() : 'NIM belum diisi'})',
-                                  style: AppTypography.bodySm.copyWith(
-                                    color: AppColors.primaryDark,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.primarySubtle,
-                                borderRadius: AppDimensions.roundedFull,
-                              ),
-                              child: Text(
-                                submission.courseCode,
-                                style: AppTypography.labelSm.copyWith(
-                                  color: AppColors.primaryDark,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 16),
-                        Container(height: 1, color: AppColors.border),
-                        const SizedBox(height: 16),
-
-                        // Grade Input
-                        Text('Nilai Tugas (Skala 0 - 100)', style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        TextFormField(
-                          controller: gradeController,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          style: AppTypography.h2.copyWith(fontSize: 22, color: AppColors.primaryDark),
-                          decoration: InputDecoration(
-                            hintText: 'Contoh: 85',
-                            hintStyle: AppTypography.bodyMd.copyWith(color: AppColors.textTertiary),
-                            filled: true,
-                            fillColor: AppColors.surface,
-                            prefixIcon: const Icon(Icons.grade_rounded, color: AppColors.primary),
-                            suffixText: '/ 100',
-                            suffixStyle: AppTypography.labelMd.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textSecondary,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: AppDimensions.roundedSm,
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: AppDimensions.roundedSm,
-                              borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                            ),
-                          ),
-                          validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return 'Harap masukkan nilai tugas';
-                            }
-                            final numVal = double.tryParse(value.trim());
-                            if (numVal == null || numVal < 0 || numVal > 100) {
-                              return 'Nilai harus berupa angka antara 0 hingga 100';
-                            }
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: 10),
-
-                        // Quick Score Chips
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [75, 80, 85, 90, 95, 100].map((score) {
-                            return ActionChip(
-                              label: Text('$score'),
-                              labelStyle: AppTypography.labelSm.copyWith(
-                                color: AppColors.primaryDark,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 11,
-                              ),
-                              backgroundColor: AppColors.primarySubtle,
-                              side: BorderSide(color: AppColors.primary.withAlpha(60)),
-                              shape: RoundedRectangleBorder(borderRadius: AppDimensions.roundedFull),
-                              onPressed: () {
-                                setModalState(() {
-                                  gradeController.text = score.toString();
-                                });
-                              },
-                            );
-                          }).toList(),
-                        ),
-
-                        const SizedBox(height: 16),
-
-                        // Feedback Input
-                        Text('Masukan & Catatan Dosen', style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        TextFormField(
-                          controller: feedbackController,
-                          maxLines: 3,
-                          style: AppTypography.bodyMd,
-                          decoration: InputDecoration(
-                            hintText: 'Tuliskan apresiasi, koreksi, atau saran perbaikan...',
-                            hintStyle: AppTypography.bodySm.copyWith(color: AppColors.textTertiary),
-                            filled: true,
-                            fillColor: AppColors.surface,
-                            border: OutlineInputBorder(
-                              borderRadius: AppDimensions.roundedSm,
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: AppDimensions.roundedSm,
-                              borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 20),
-
-                        // Save Button
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: ElevatedButton.icon(
-                            onPressed: () async {
-                              if (!formKey.currentState!.validate()) return;
-
-                              final parsedGrade = double.parse(gradeController.text.trim());
-                              final feedbackText = feedbackController.text.trim();
-                              final sheetNavigator = Navigator.of(sheetCtx);
-
-                              try {
-                                await DatabaseService.instance.gradeSubmission(
-                                  submissionId: submission.id,
-                                  grade: parsedGrade,
-                                  feedback: feedbackText.isNotEmpty
-                                      ? feedbackText
-                                      : 'Tugas telah diperiksa oleh dosen pengampu.',
-                                );
-
-                                if (!sheetCtx.mounted) return;
-                                sheetNavigator.pop();
-
-                                if (!context.mounted) return;
-                                await showAppStatusPopup(
-                                  context: context,
-                                  title: 'Nilai Berhasil Disimpan',
-                                  message: 'Nilai untuk ${submission.studentName} berhasil disimpan secara realtime!',
-                                  type: AppStatusPopupType.success,
-                                );
-                              } catch (e) {
-                                if (!sheetCtx.mounted) return;
-                                await showAppStatusPopup(
-                                  context: sheetCtx,
-                                  title: 'Gagal Menyimpan Nilai',
-                                  message: 'Gagal menyimpan nilai ke server: $e',
-                                  type: AppStatusPopupType.error,
-                                );
-                              }
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: AppDimensions.roundedSm),
-                            ),
-                            icon: const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-                            label: Text(
-                              'Simpan & Kirim Nilai',
-                              style: AppTypography.labelLg.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+    showGradeSubmissionSheet(context: context, submission: submission);
   }
 
   @override
@@ -425,6 +184,12 @@ class _DosenSubmissionsScreenState extends State<DosenSubmissionsScreen> {
                 stream: DatabaseService.instance.submissionsStream,
                 initialData: DatabaseService.instance.currentSubmissions,
                 builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData &&
+                      DatabaseService.instance.currentSubmissions.isEmpty) {
+                    return const StudentListSkeleton();
+                  }
+
                   final all = snapshot.data ?? [];
                   var list = all.where(_matchesCourse).toList();
 

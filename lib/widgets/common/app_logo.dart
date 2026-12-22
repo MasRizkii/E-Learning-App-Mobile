@@ -18,26 +18,21 @@ class AppLogo extends StatelessWidget {
         .round()
         .clamp(32, 256);
 
-    // Memory-decoded official UNWAHAS logo (works seamlessly in Flutter Web & Mobile without asset loading delay)
     final logoWidget = SizedBox(
       width: size,
       height: size,
-      child: Image.memory(
-        AppAssets.logoUnwahasBytes,
+      child: Image.asset(
+        AppAssets.logoUnwahasPath,
         width: size,
         height: size,
         cacheWidth: cachePx,
         gaplessPlayback: true,
         fit: BoxFit.contain,
-        errorBuilder: (context, error, stackTrace) {
-          return Image.asset(
-            AppAssets.logoUnwahasPath,
-            width: size,
-            height: size,
-            cacheWidth: cachePx,
-            fit: BoxFit.contain,
-          );
-        },
+        errorBuilder: (_, _, _) => Icon(
+          Icons.school_rounded,
+          size: size * 0.7,
+          color: AppColors.primary,
+        ),
       ),
     );
 

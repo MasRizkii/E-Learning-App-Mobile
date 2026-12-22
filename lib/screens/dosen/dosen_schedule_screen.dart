@@ -3,6 +3,7 @@ import '../../core/models/course_model.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 
 class DosenScheduleItem {
   final String time;
@@ -26,8 +27,13 @@ class DosenScheduleItem {
 
 class DosenScheduleScreen extends StatefulWidget {
   final List<CourseModel> courses;
+  final bool isLoading;
 
-  const DosenScheduleScreen({super.key, this.courses = const []});
+  const DosenScheduleScreen({
+    super.key,
+    this.courses = const [],
+    this.isLoading = false,
+  });
 
   @override
   State<DosenScheduleScreen> createState() => _DosenScheduleScreenState();
@@ -181,16 +187,28 @@ class _DosenScheduleScreenState extends State<DosenScheduleScreen> {
   };
   */
 
-  Widget _buildHeader(BuildContext context) {
-    return const AppTopBar(
-      title: 'Jadwal Mengajar',
-      subtitle: 'Universitas Wahid Hasyim',
-      useSafeArea: false,
-    );
-  }
+  static const _topBar = AppTopBar(
+    title: 'Jadwal Mengajar',
+    subtitle: 'Universitas Wahid Hasyim',
+    useSafeArea: false,
+  );
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isLoading && widget.courses.isEmpty) {
+      return Container(
+        color: AppColors.background,
+        width: double.infinity,
+        height: double.infinity,
+        child: const Column(
+          children: [
+            _topBar,
+            Expanded(child: ScheduleListSkeleton()),
+          ],
+        ),
+      );
+    }
+
     final currentSchedules = _schedulesByDay[_selectedDay] ?? [];
 
     return Container(
@@ -199,7 +217,7 @@ class _DosenScheduleScreenState extends State<DosenScheduleScreen> {
       height: double.infinity,
       child: Column(
         children: [
-          _buildHeader(context),
+          _topBar,
           Expanded(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),

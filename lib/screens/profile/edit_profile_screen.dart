@@ -1,11 +1,10 @@
 import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/theme/theme.dart';
-import '../../core/utils/picked_file_bytes.dart';
+import '../../core/utils/app_file_picker.dart';
 import '../../widgets/common/app_network_image.dart';
 import '../../widgets/common/app_top_bar.dart';
 import '../../widgets/profile/avatar_crop_dialog.dart';
@@ -82,31 +81,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _pickAvatar() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['jpg', 'jpeg', 'png'],
-      withData: true,
-    );
-    if (result == null || result.files.isEmpty) return;
-    final file = result.files.first;
-    final bytes = await readPickedFileBytes(file);
-    if (file.size > 15 * 1024 * 1024 || bytes == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Foto harus JPG/PNG dengan ukuran maksimal 15 MB.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+    try {
+      final picked = await pickValidatedFile(
+        allowedExtensions: const ['jpg', 'jpeg', 'png'],
+        maxBytes: 15 * 1024 * 1024,
+        invalidExtensionMessage: 'Foto harus JPG/PNG dengan ukuran maksimal 15 MB.',
+        oversizedMessage: 'Foto harus JPG/PNG dengan ukuran maksimal 15 MB.',
+        unreadableMessage: 'Foto harus JPG/PNG dengan ukuran maksimal 15 MB.',
+      );
+      if (picked == null || !mounted) return;
+      _rawAvatarBytes = picked.bytes;
+      final croppedBytes = await showAvatarCropDialog(context, picked.bytes);
+      if (!mounted) return;
+      if (croppedBytes != null) {
+        setState(() => _avatarBytes = croppedBytes);
       }
-      return;
-    }
-    _rawAvatarBytes = bytes;
-    if (!mounted) return;
-    final croppedBytes = await showAvatarCropDialog(context, bytes);
-    if (!mounted) return;
-    if (croppedBytes != null) {
-      setState(() => _avatarBytes = croppedBytes);
+    } on AppFilePickException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: AppColors.error),
+      );
     }
   }
 
@@ -147,35 +141,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     setState(() => _isSaving = true);
     try {
-      final client = SupabaseConfig.client;
-      final user = client?.auth.currentUser;
-      if (client != null && user != null) {
-        String? avatarPath;
-        if (_avatarBytes != null) {
-          avatarPath = '${user.id}/avatar_${DateTime.now().millisecondsSinceEpoch}.png';
-          await client.storage.from('profile-avatars').uploadBinary(
-            avatarPath,
-            _avatarBytes!,
-            fileOptions: const FileOptions(contentType: 'image/png', upsert: false),
-          );
-        }
-        final cleanNim = _nimController.text.trim();
-        final payload = <String, dynamic>{
-          'nama_lengkap': _nameController.text.trim(),
-          'nim': cleanNim,
-          'email': _emailController.text.trim(),
-          'program_studi': _prodiController.text.trim(),
-          'updated_at': DateTime.now().toIso8601String(),
-        };
-        if (avatarPath != null) {
-          payload['avatar_url'] = avatarPath;
-        }
-        await client.from('profiles').update(payload).eq('id', user.id);
-        await AuthService.instance.refreshProfile();
-        if (_newPasswordController.text.isNotEmpty) {
-          await client.auth.updateUser(UserAttributes(password: _newPasswordController.text));
-        }
-      }
+      await AuthService.instance.updateProfile(
+        namaLengkap: _nameController.text,
+        nim: _nimController.text,
+        email: _emailController.text,
+        programStudi: _prodiController.text,
+        avatarBytes: _avatarBytes,
+        newPassword: _newPasswordController.text,
+      );
     } on PostgrestException catch (e) {
       if (mounted) {
         final msg = e.code == '23505'
@@ -187,7 +160,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       }
       return;
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menyimpan profil: $e'), backgroundColor: AppColors.error));
+      if (mounted) {
+        final errStr = e.toString();
+        final isNetwork = errStr.contains('Failed to fetch') ||
+            errStr.contains('SocketException') ||
+            errStr.contains('ClientException') ||
+            errStr.contains('HandshakeException');
+        final message = isNetwork
+            ? 'Koneksi internet bermasalah atau terputus. Pastikan perangkat terhubung ke internet lalu coba lagi.'
+            : 'Gagal menyimpan profil: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message), backgroundColor: AppColors.error),
+        );
+      }
       return;
     } finally {
       if (mounted) setState(() => _isSaving = false);

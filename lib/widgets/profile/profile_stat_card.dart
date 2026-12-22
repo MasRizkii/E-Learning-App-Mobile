@@ -48,20 +48,22 @@ class ProfileStatCard extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
                       color: badgeBg,
                       borderRadius: AppDimensions.roundedFull,
                     ),
-                    child: Text(
-                      badgeText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      softWrap: false,
-                      style: AppTypography.labelSm.copyWith(
-                        color: badgeFg,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 10,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.center,
+                      child: Text(
+                        badgeText,
+                        maxLines: 1,
+                        style: AppTypography.labelSm.copyWith(
+                          color: badgeFg,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 10,
+                        ),
                       ),
                     ),
                   ),

@@ -59,13 +59,15 @@ class WeeklySyllabusCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               syllabus.weekLabel,
                               style: AppTypography.bodySm,
                             ),
-                            const SizedBox(width: 8),
                             badge,
                           ],
                         ),

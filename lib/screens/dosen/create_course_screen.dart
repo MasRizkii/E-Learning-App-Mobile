@@ -1,11 +1,10 @@
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
-import '../../core/utils/picked_file_bytes.dart';
+import '../../core/utils/app_file_picker.dart';
 import '../../widgets/common/app_top_bar.dart';
 import '../../widgets/common/status_popup.dart';
 
@@ -52,36 +51,33 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
 
   Future<void> _pickHeaderPhoto() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
+      final picked = await pickValidatedFile(
         allowedExtensions: const ['png', 'jpg', 'jpeg'],
-        withData: true,
+        unreadableTitle: 'Foto Header Tidak Terbaca',
+        unreadableMessage:
+            'Data foto header tidak terbaca. Silakan pilih ulang berkas PNG, JPG, atau JPEG.',
+        invalidExtensionTitle: 'Format Foto Tidak Sesuai',
+        invalidExtensionMessage: 'Format foto header wajib PNG, JPG, atau JPEG.',
       );
-      if (result == null || result.files.isEmpty) return;
+      if (picked == null) return;
 
-      final file = result.files.first;
-      final bytes = await readPickedFileBytes(file);
-      if (bytes == null) {
-        if (!mounted) return;
-        const msg = 'Data foto header tidak terbaca. Silakan pilih ulang berkas PNG, JPG, atau JPEG.';
-        setState(() => _bannerError = msg);
-        await showAppStatusPopup(
-          context: context,
-          title: 'Foto Header Tidak Terbaca',
-          message: msg,
-          type: AppStatusPopupType.error,
-        );
-        return;
-      }
-
-      DatabaseService.validateCourseHeaderFile(bytes, file.name);
+      DatabaseService.validateCourseHeaderFile(picked.bytes, picked.name);
       if (!mounted) return;
 
       setState(() {
-        _selectedBannerBytes = bytes;
-        _selectedBannerFileName = file.name;
+        _selectedBannerBytes = picked.bytes;
+        _selectedBannerFileName = picked.name;
         _bannerError = null;
       });
+    } on AppFilePickException catch (e) {
+      if (!mounted) return;
+      setState(() => _bannerError = e.message);
+      await showAppStatusPopup(
+        context: context,
+        title: e.title,
+        message: e.message,
+        type: AppStatusPopupType.error,
+      );
     } on ArgumentError catch (e) {
       if (!mounted) return;
       final message = e.message?.toString() ?? 'Format foto header wajib PNG, JPG, atau JPEG.';
@@ -383,7 +379,6 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   hintText: 'Contoh: TIK (Teknik Informatika)',
                   prefixIcon: Icon(Icons.apartment_rounded, size: 20, color: AppColors.textSecondary),
                   fillColor: AppColors.background,
-                  filled: true,
                 ),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {
@@ -411,7 +406,6 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   hintText: 'Contoh: TIK2610W',
                   prefixIcon: Icon(Icons.tag_rounded, size: 20, color: AppColors.textSecondary),
                   fillColor: AppColors.background,
-                  filled: true,
                 ),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {
@@ -441,7 +435,6 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   hintText: 'Contoh: Metode Numerik',
                   prefixIcon: Icon(Icons.menu_book_rounded, size: 20, color: AppColors.textSecondary),
                   fillColor: AppColors.background,
-                  filled: true,
                 ),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {
@@ -542,7 +535,6 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                   hintText: 'Jelaskan capaian pembelajaran dan deskripsi silabus perkuliahan...',
                   counterText: '',
                   fillColor: AppColors.background,
-                  filled: true,
                 ),
               ),
 

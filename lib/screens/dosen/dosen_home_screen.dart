@@ -24,14 +24,18 @@ class DosenHomeScreen extends StatefulWidget {
 }
 
 class _DosenHomeScreenState extends State<DosenHomeScreen> {
-  int _currentIndex = 0;
-  List<CourseModel> _dosenCourses = [];
+  late int _currentIndex;
+  late final Set<int> _visitedTabs;
+  List<CourseModel> _courses = [];
+  bool _isLoading = SupabaseConfig.client != null;
+  bool _isFetchingCourses = false;
   RealtimeChannel? _coursesChannel;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _visitedTabs = {widget.initialIndex};
     _subscribeRealtimeCourses();
     _loadCourses();
   }
@@ -39,25 +43,32 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
   void _subscribeRealtimeCourses() {
     final client = SupabaseConfig.client;
     if (client == null) return;
+    final currentUid = client.auth.currentUser?.id;
     final channel = client.channel('dosen-home-courses-live');
-    channel
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'courses',
-          callback: (_) {
-            if (mounted) _loadCourses();
-          },
-        )
-        .onPostgresChanges(
-          event: PostgresChangeEvent.update,
-          schema: 'public',
-          table: 'profiles',
-          callback: (_) {
-            if (mounted) _loadCourses();
-          },
-        )
-        .subscribe();
+    channel.onPostgresChanges(
+      event: PostgresChangeEvent.all,
+      schema: 'public',
+      table: 'courses',
+      callback: (_) {
+        if (mounted) _loadCourses();
+      },
+    );
+    if (currentUid != null) {
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'profiles',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'id',
+          value: currentUid,
+        ),
+        callback: (_) {
+          if (mounted) _loadCourses();
+        },
+      );
+    }
+    channel.subscribe();
     _coursesChannel = channel;
   }
 
@@ -71,11 +82,31 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
   }
 
   Future<void> _loadCourses() async {
+    if (_isFetchingCourses) return;
+    _isFetchingCourses = true;
     try {
       final courses = await DatabaseService.instance.fetchCourses(onlyCurrentLecturer: true);
-      if (mounted) setState(() => _dosenCourses = courses);
+      if (mounted) {
+        setState(() {
+          _courses = courses;
+          _isLoading = false;
+        });
+      }
     } catch (_) {
-      // The locally bundled courses keep the development UI usable offline.
+      if (mounted) setState(() => _isLoading = false);
+    } finally {
+      _isFetchingCourses = false;
+    }
+  }
+
+  void _selectTab(int index) {
+    if (_currentIndex == index) return;
+    setState(() {
+      _visitedTabs.add(index);
+      _currentIndex = index;
+    });
+    if (index == 0 || index == 2) {
+      _loadCourses();
     }
   }
 
@@ -84,6 +115,7 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialIndex != widget.initialIndex) {
       setState(() {
+        _visitedTabs.add(widget.initialIndex);
         _currentIndex = widget.initialIndex;
       });
     }
@@ -92,17 +124,14 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
   void _addCourseToList(CourseModel result) {
     setState(() {
       final cleanCode = result.courseCode.trim().toUpperCase();
-      _dosenCourses.removeWhere(
-        (c) => c.courseCode.trim().toUpperCase() == cleanCode,
-      );
-      _dosenCourses.insert(0, result);
+      _courses.removeWhere((c) => c.courseCode.trim().toUpperCase() == cleanCode);
+      _courses.insert(0, result);
     });
     _loadCourses();
   }
 
   void _navigateToAddCourse() async {
     final result = await Navigator.of(context).pushNamed(AppRoutes.createCourse);
-
     if (result != null && result is CourseModel) {
       _addCourseToList(result);
     }
@@ -110,29 +139,36 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Standardized Tab Order matching Stitch & App Navigation:
-    // Tab 0: Dasbor / Beranda
-    // Tab 1: Jadwal
-    // Tab 2: Kursus
-    // Tab 3: Profil
+    // Tab 0: Dasbor, Tab 1: Jadwal, Tab 2: Kursus, Tab 3: Profil
     final pages = [
       DosenDashboardScreen(
         onAddCourse: _navigateToAddCourse,
-        courses: _dosenCourses,
-        onTapSchedule: () => setState(() => _currentIndex = 1),
-        onTapCourses: () {
-          setState(() => _currentIndex = 2);
-          _loadCourses();
-        },
+        courses: _courses,
+        isLoading: _isLoading,
+        onTapSchedule: () => _selectTab(1),
+        onTapCourses: () => _selectTab(2),
         onRefresh: _loadCourses,
       ),
-      DosenScheduleScreen(courses: _dosenCourses),
-      DosenCoursesScreen(
-        courses: _dosenCourses,
-        onCourseAdded: _addCourseToList,
-        onRefresh: _loadCourses,
-      ),
-      DosenProfileScreen(courses: _dosenCourses),
+      if (_visitedTabs.contains(1))
+        DosenScheduleScreen(
+          courses: _courses,
+          isLoading: _isLoading,
+        )
+      else
+        const SizedBox.shrink(),
+      if (_visitedTabs.contains(2))
+        DosenCoursesScreen(
+          courses: _courses,
+          isLoading: _isLoading,
+          onCourseAdded: _addCourseToList,
+          onRefresh: _loadCourses,
+        )
+      else
+        const SizedBox.shrink(),
+      if (_visitedTabs.contains(3))
+        DosenProfileScreen(courses: _courses)
+      else
+        const SizedBox.shrink(),
     ];
 
     return PopScope(
@@ -224,14 +260,7 @@ class _DosenHomeScreenState extends State<DosenHomeScreen> {
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () {
-          setState(() {
-            _currentIndex = index;
-          });
-          if (index == 0 || index == 2) {
-            _loadCourses();
-          }
-        },
+        onTap: () => _selectTab(index),
         child: SizedBox(
           height: double.infinity,
           child: Center(

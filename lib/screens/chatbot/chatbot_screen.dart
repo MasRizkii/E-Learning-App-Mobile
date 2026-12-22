@@ -4,6 +4,7 @@ import '../../core/services/chatbot_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/chatbot/chat_bubble.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 
 class ChatbotScreen extends StatefulWidget {
   final ChatbotService? chatbotService;
@@ -60,7 +61,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
             ? 'Halo Bapak/Ibu Dosen! 👋 Saya Asisten AI Akademik UNWAHAS khusus Pengajar.\n\n'
                 'Ada yang bisa saya bantu terkait penyusunan RPS, kisi-kisi soal ujian, pembuatan rubrik penilaian tugas, atau materi silabus perkuliahan hari ini?'
             : 'Halo! 👋 Saya Asisten AI Akademik Universitas Wahid Hasyim (UNWAHAS).\n\n'
-                'Ada materi perkuliahan, silabus, atau tugas yang ingin kamu tanyakan hari ini?',
+                'Ada materi perkuliahan, silabus, tugas, atau fitur E-Learning yang ingin kamu tanyakan hari ini? Kamu bebas bertanya topik kuliah & e-learning apa saja!',
         isUser: false,
       ),
     );
@@ -189,7 +190,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   @override
   Widget build(BuildContext context) {
     final titleText = widget.isDosen ? 'Asisten AI Dosen UNWAHAS' : 'Asisten AI UNWAHAS';
-    final subtitleText = widget.isDosen ? 'Konsultan Akademik & RPS • Online' : 'Gemini 3.8 Flash • Online';
+    final subtitleText = widget.isDosen ? 'Konsultan Akademik & RPS • Online' : 'Asisten Kuliah & E-Learning • Online';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -227,42 +228,9 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
 
             // Typing Indicator
             if (_isTyping)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Asisten AI sedang berpikir...',
-                            style: AppTypography.bodySm.copyWith(
-                              color: AppColors.textSecondary,
-                              fontStyle: FontStyle.italic,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: ChatbotTypingSkeleton(),
               ),
 
             // Quick Prompts Chips Carousel
@@ -326,7 +294,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                         decoration: InputDecoration(
                           hintText: widget.isDosen
                               ? 'Tanyakan RPS, soal ujian, atau rubrik tugas...'
-                              : 'Tanyakan sesuatu tentang kuliahmu...',
+                              : 'Tanyakan materi kuliah, tugas, atau fitur e-learning...',
                           hintStyle: AppTypography.bodySm.copyWith(
                             color: AppColors.textSecondary.withAlpha(180),
                           ),

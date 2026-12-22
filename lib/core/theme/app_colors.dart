@@ -7,13 +7,11 @@ class AppColors {
   static const Color primary = Color(0xFF56C596);
   static const Color primarySubtle = Color(0xFFE6F7F0);
   static const Color primaryDark = Color(0xFF006C4B);
-  static const Color primaryFixed = Color(0xFF8AF8C5);
 
   // Background & Surfaces (Minimalist Tonal Layering)
   static const Color background = Color(0xFFFFFFFF); // Canvas murni
   static const Color surface = Color(0xFFF3F4F6); // Soft gray untuk card & input
   static const Color surfaceSunken = Color(0xFFE5E7EB); // Inset files / dividers
-  static const Color surfaceBright = Color(0xFFF9F9FF);
 
   // Typography Colors
   static const Color textPrimary = Color(0xFF111827); // Near-black

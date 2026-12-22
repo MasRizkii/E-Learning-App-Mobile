@@ -49,6 +49,19 @@ Uint8List? getCachedImageBytesSync(String url) {
   return null;
 }
 
+/// Seeds RAM (and temp disk) cache with already-available bytes such as a newly uploaded banner.
+void seedCachedImageBytes(String url, Uint8List bytes) {
+  if (url.trim().isEmpty || bytes.isEmpty) return;
+  _putMemory(url, bytes);
+  try {
+    final file = _cacheFileForUrl(url);
+    if (!file.parent.existsSync()) {
+      file.parent.createSync(recursive: true);
+    }
+    file.writeAsBytes(bytes, flush: false);
+  } catch (_) {}
+}
+
 /// Downloads an image once (deduplicating concurrent callers) and persists it to disk cache.
 Future<Uint8List?> fetchAndCacheImageBytes(String url) {
   final existing = _inFlightRequests[url];

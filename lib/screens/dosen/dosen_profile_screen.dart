@@ -7,6 +7,7 @@ import '../../core/services/auth_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_network_image.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 import '../../widgets/common/logout_dialog.dart';
 import '../../widgets/common/status_popup.dart';
 
@@ -21,6 +22,7 @@ class DosenProfileScreen extends StatefulWidget {
 class _DosenProfileScreenState extends State<DosenProfileScreen> {
   String? _avatarUrl;
   UserModel? _profile;
+  bool _isLoading = SupabaseConfig.client != null && AuthService.instance.cachedProfile == null;
 
   @override
   void initState() {
@@ -33,17 +35,23 @@ class _DosenProfileScreenState extends State<DosenProfileScreen> {
   Future<void> _loadProfile({bool forceRefresh = false}) async {
     final client = SupabaseConfig.client;
     final user = client?.auth.currentUser;
-    if (client == null || user == null) return;
+    if (client == null || user == null) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
     try {
       final profile = await AuthService.instance.currentProfile(forceRefresh: forceRefresh);
       final resolvedAvatar = AuthService.instance.resolveAvatarUrl(profile?.avatarUrl);
       if (mounted) {
         setState(() {
           _profile = profile;
+          _isLoading = false;
           if (resolvedAvatar != null) _avatarUrl = resolvedAvatar;
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   void _showLogoutDialog(BuildContext context) {
@@ -54,23 +62,35 @@ class _DosenProfileScreenState extends State<DosenProfileScreen> {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
-    return const AppTopBar(
-      title: 'Profil Pengajar',
-      subtitle: 'Universitas Wahid Hasyim',
-      useSafeArea: false,
-    );
-  }
+  static const _topBar = AppTopBar(
+    title: 'Profil Pengajar',
+    subtitle: 'Universitas Wahid Hasyim',
+    useSafeArea: false,
+  );
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading && _profile == null) {
+      return Container(
+        color: AppColors.background,
+        width: double.infinity,
+        height: double.infinity,
+        child: const Column(
+          children: [
+            _topBar,
+            Expanded(child: ProfileSkeleton(isDosen: true)),
+          ],
+        ),
+      );
+    }
+
     return Container(
       color: AppColors.background,
       width: double.infinity,
       height: double.infinity,
       child: Column(
         children: [
-          _buildHeader(context),
+          _topBar,
           Expanded(
             child: SingleChildScrollView(
               physics: const BouncingScrollPhysics(),
@@ -138,10 +158,23 @@ class _DosenProfileScreenState extends State<DosenProfileScreen> {
                 final effectiveNidn = (_profile?.identifierId.isNotEmpty ?? false)
                     ? _profile!.identifierId
                     : '0012345678';
-                return Text(
-                  'NIDN: $effectiveNidn • $effectiveEmail',
-                  style: AppTypography.bodySm,
-                  textAlign: TextAlign.center,
+                return Column(
+                  children: [
+                    Text(
+                      'NIDN: $effectiveNidn',
+                      style: AppTypography.bodySm.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      effectiveEmail,
+                      style: AppTypography.bodySm,
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 );
               }),
               const SizedBox(height: 10),

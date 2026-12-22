@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/network_image_cache.dart';
+import 'home_skeleton.dart';
 
 class AppNetworkImage extends StatefulWidget {
   final String imageUrl;
@@ -128,7 +129,7 @@ class _AppNetworkImageState extends State<AppNetworkImage> {
   }
 
   Widget _buildPlaceholder({required bool showProgressIcon}) {
-    return Container(
+    final placeholder = Container(
       width: widget.width,
       height: widget.height,
       color: AppColors.surfaceSunken,
@@ -140,6 +141,11 @@ class _AppNetworkImageState extends State<AppNetworkImage> {
         ),
       ),
     );
+
+    if (showProgressIcon) {
+      return ShimmerEffect(child: placeholder);
+    }
+    return placeholder;
   }
 
   @override

@@ -32,13 +32,10 @@ dependencies:
     sdk: flutter
 
   # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
   google_fonts: ^8.2.1
   supabase_flutter: ^2.8.0
   file_picker: ^8.1.7
   url_launcher: ^6.3.1
-  http: ^1.2.0
   shared_preferences: ^2.3.2
 
 dev_dependencies:
@@ -65,7 +62,6 @@ flutter:
 
   assets:
     - assets/images/
-    - assets/images/logo_unwahas.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

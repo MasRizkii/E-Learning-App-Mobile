@@ -3,6 +3,7 @@ import '../../core/models/course_enrollment_model.dart';
 import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
 import '../../widgets/common/app_top_bar.dart';
+import '../../widgets/common/home_skeleton.dart';
 import '../../widgets/common/status_badge.dart';
 
 class DosenCourseStudentsScreen extends StatefulWidget {
@@ -177,7 +178,7 @@ class _DosenCourseStudentsScreenState extends State<DosenCourseStudentsScreen> {
             ),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const StudentListSkeleton()
                   : filtered.isEmpty
                       ? Center(
                           child: Padding(

@@ -35,17 +35,12 @@ class AppRoutes {
 
   // Dosen CMS Routes
   static const String dosenHome = '/dosen';
-  static const String dosenDashboard = '/dosen/dashboard';
-  static const String dosenCourses = '/dosen/courses';
-  static const String dosenSchedule = '/dosen/schedule';
-  static const String dosenProfile = '/dosen/profile';
   static const String createCourse = '/dosen/create-course';
   static const String dosenCourseDetail = '/dosen/course-detail';
   static const String createMaterial = '/dosen/create-material';
   static const String createAssignment = '/dosen/create-assignment';
   static const String dosenSubmissions = '/dosen/submissions';
   static const String dosenCourseStudents = '/dosen/course-students';
-  static const String dosenChatbot = '/dosen/chatbot';
 
   // Centralized Route Generator with iOS Transitions
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
@@ -133,30 +128,6 @@ class AppRoutes {
           builder: (_) => DosenHomeScreen(initialIndex: initialIndex),
         );
 
-      case dosenDashboard:
-        return CupertinoPageRoute(
-          settings: settings,
-          builder: (_) => const DosenHomeScreen(initialIndex: 0),
-        );
-
-      case dosenSchedule:
-        return CupertinoPageRoute(
-          settings: settings,
-          builder: (_) => const DosenHomeScreen(initialIndex: 1),
-        );
-
-      case dosenCourses:
-        return CupertinoPageRoute(
-          settings: settings,
-          builder: (_) => const DosenHomeScreen(initialIndex: 2),
-        );
-
-      case dosenProfile:
-        return CupertinoPageRoute(
-          settings: settings,
-          builder: (_) => const DosenHomeScreen(initialIndex: 3),
-        );
-
       case createCourse:
         return CupertinoPageRoute(
           settings: settings,
@@ -217,12 +188,6 @@ class AppRoutes {
             courseName: args['courseName'] as String? ?? 'Mata Kuliah',
             courseCode: args['courseCode'] as String? ?? 'KODE',
           ),
-        );
-
-      case dosenChatbot:
-        return CupertinoPageRoute(
-          settings: settings,
-          builder: (_) => const ChatbotScreen(isDosen: true),
         );
 
       default:

@@ -10,6 +10,7 @@ import '../../core/routes/app_routes.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/database_service.dart';
 import '../../core/theme/theme.dart';
+import '../../core/utils/app_file_picker.dart';
 import '../../widgets/common/app_top_bar.dart';
 import '../../widgets/common/status_badge.dart';
 
@@ -177,20 +178,20 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
     if (SupabaseConfig.client != null && stored != null && stored.description.trim().isNotEmpty) {
       return stored.description;
     }
-    final code = widget.courseCode.trim().toUpperCase();
-    if (code == 'TIK3102W') {
-      return 'Pelajari konsep $_cleanTopicTitle pada perkuliahan ${widget.courseTitle}. Unduh dataset training dan lembar soal tugas, lalu implementasikan algoritma serta evaluasi confusion matrix dalam format PDF/Notebook.';
-    } else if (code == 'DKV1204W') {
-      return 'Selesaikan studi kasus desain $_cleanTopicTitle. Unduh brief materi serta komponen antarmuka, buat prototipe interaktif di Figma, dan unggah laporan hasil analisis pengujian pengguna.';
-    } else if (code == 'RPL2401W') {
-      return 'Pelajari spesifikasi kebutuhan perangkat lunak pada materi $_cleanTopicTitle. Kerjakan backlog user story serta pemodelan sistem UML, lalu kumpulkan berkas laporan dokumen teknis.';
-    } else if (code == 'TIK3201') {
-      return 'Pelajari analisis kerentanan dan pengamanan jaringan pada modul $_cleanTopicTitle. Selesaikan skenario pengujian penetrasi dan laporkan hasil temuan serta mitigasi keamanan dalam berkas PDF.';
-    } else if (stored != null && stored.description.trim().isNotEmpty) {
-      return stored.description;
-    } else {
-      return 'Materi pembelajaran $_cleanTopicTitle untuk mata kuliah ${widget.courseTitle}.';
-    }
+    final templates = <String, String>{
+      'TIK3102W':
+          'Pelajari konsep $_cleanTopicTitle pada perkuliahan ${widget.courseTitle}. Unduh dataset training dan lembar soal tugas, lalu implementasikan algoritma serta evaluasi confusion matrix dalam format PDF/Notebook.',
+      'DKV1204W':
+          'Selesaikan studi kasus desain $_cleanTopicTitle. Unduh brief materi serta komponen antarmuka, buat prototipe interaktif di Figma, dan unggah laporan hasil analisis pengujian pengguna.',
+      'RPL2401W':
+          'Pelajari spesifikasi kebutuhan perangkat lunak pada materi $_cleanTopicTitle. Kerjakan backlog user story serta pemodelan sistem UML, lalu kumpulkan berkas laporan dokumen teknis.',
+      'TIK3201':
+          'Pelajari analisis kerentanan dan pengamanan jaringan pada modul $_cleanTopicTitle. Selesaikan skenario pengujian penetrasi dan laporkan hasil temuan serta mitigasi keamanan dalam berkas PDF.',
+    };
+    final demo = templates[widget.courseCode.trim().toUpperCase()];
+    if (demo != null) return demo;
+    if (stored != null && stored.description.trim().isNotEmpty) return stored.description;
+    return 'Materi pembelajaran $_cleanTopicTitle untuk mata kuliah ${widget.courseTitle}.';
   }
 
   List<_AttachmentFileItem> get _attachments {
@@ -357,55 +358,35 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
 
   Future<void> _pickFile() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final picked = await pickValidatedFile(
         type: FileType.any,
-        withData: true,
+        allowedExtensions: _allowedExtensions.toList(),
+        maxBytes: _maxAllowedBytes,
+        invalidExtensionMessage: 'Format yang diizinkan: $_allowedFormatsDisplay.',
+        oversizedMessage: 'Batas ukuran berkas maksimal adalah $_maxSizeDisplay.',
+        mbDecimals: 2,
+        kbDecimals: 1,
       );
-
-      if (result == null || result.files.isEmpty) return;
-
-      final file = result.files.first;
-      final fileName = file.name.trim();
-      final dotIdx = fileName.lastIndexOf('.');
-      final ext = dotIdx >= 0 ? fileName.substring(dotIdx + 1).toLowerCase() : '';
-      final allowed = _allowedExtensions;
-
-      if (ext.isEmpty || !allowed.contains(ext)) {
-        await _showCenterValidationDialog(
-          'Format File yang anda kumpulkan tidak sesuai!',
-          detail: 'Format yang diizinkan: $_allowedFormatsDisplay.',
-        );
-        return;
-      }
-
-      final int maxBytes = _maxAllowedBytes;
-      final int actualBytes = file.bytes?.length ?? file.size;
-
-      if (actualBytes > maxBytes) {
-        await _showCenterValidationDialog(
-          'File yang anda kumpulkan melebihi batas maksimal!',
-          detail: 'Batas ukuran berkas maksimal adalah $_maxSizeDisplay.',
-        );
-        return;
-      }
-
-      final sizeFormatted = actualBytes > 1024 * 1024
-          ? '${(actualBytes / (1024 * 1024)).toStringAsFixed(2)} MB'
-          : '${(actualBytes / 1024).toStringAsFixed(1)} KB';
-
-      if (!mounted) return;
+      if (picked == null || !mounted) return;
       setState(() {
-        _selectedFileName = file.name;
-        _selectedFileSize = sizeFormatted;
-        _selectedFileBytes = file.bytes;
+        _selectedFileName = picked.name;
+        _selectedFileSize = picked.formattedSize;
+        _selectedFileBytes = picked.bytes;
       });
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Berkas "${file.name}" berhasil dipilih ($sizeFormatted).'),
+          content: Text('Berkas "${picked.name}" berhasil dipilih (${picked.formattedSize}).'),
           backgroundColor: AppColors.success,
           duration: const Duration(seconds: 2),
         ),
+      );
+    } on AppFilePickException catch (e) {
+      final isSize = e.title.toLowerCase().contains('besar');
+      await _showCenterValidationDialog(
+        isSize
+            ? 'File yang anda kumpulkan melebihi batas maksimal!'
+            : 'Format File yang anda kumpulkan tidak sesuai!',
+        detail: e.message,
       );
     } catch (e) {
       if (!mounted) return;
@@ -533,32 +514,8 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: AppDimensions.spaceMd),
-
-            // Week Badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: AppDimensions.roundedFull,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.calendar_today_rounded, size: 14, color: AppColors.primary),
-                  const SizedBox(width: 6),
-                  Text(
-                    widget.weekLabel,
-                    style: AppTypography.labelSm.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
+            _buildWeekBadge(),
             const SizedBox(height: AppDimensions.spaceMd),
-
-            // Topic Title & Description
             Text(
               _cleanTopicTitle,
               style: AppTypography.headlineLg.copyWith(
@@ -574,609 +531,603 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
                 height: 1.6,
               ),
             ),
-
             if (_hasAssignment) ...[
               const SizedBox(height: AppDimensions.spaceLg),
-
-              // Deadline Banner Pill
-              Container(
-                padding: const EdgeInsets.all(AppDimensions.spaceMd),
-                decoration: BoxDecoration(
-                  color: AppColors.warningBg,
-                  borderRadius: AppDimensions.roundedMd,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.timer_outlined,
-                        color: AppColors.warningText,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'TENGGAT WAKTU',
-                            style: AppTypography.labelSm.copyWith(
-                              color: AppColors.warningText,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            (_storedMaterial?.deadline?.trim().isNotEmpty ?? false)
-                                ? _storedMaterial!.deadline!
-                                : '20 Sep 2026, 23:59 WIB',
-                            style: AppTypography.labelMd.copyWith(
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if ((_storedMaterial?.assignmentTitle?.trim().isNotEmpty ?? false) ||
-                  (_storedMaterial?.assignmentDescription?.trim().isNotEmpty ?? false)) ...[
-                const SizedBox(height: AppDimensions.spaceMd),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(AppDimensions.spaceMd),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: AppDimensions.roundedMd,
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_storedMaterial?.assignmentTitle?.trim().isNotEmpty ?? false) ...[
-                        Text(
-                          _storedMaterial!.assignmentTitle!,
-                          style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 4),
-                      ],
-                      if (_storedMaterial?.assignmentDescription?.trim().isNotEmpty ?? false)
-                        Text(
-                          _storedMaterial!.assignmentDescription!,
-                          style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary, height: 1.5),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+              _buildDeadlineBanner(),
             ],
-
             const SizedBox(height: AppDimensions.space2Xl),
-
-            // Section: Materi & Lembar Soal
-            Builder(builder: (context) {
-              final attachments = _attachments;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.folder_open_rounded, color: AppColors.primary, size: 22),
-                          const SizedBox(width: 8),
-                          Text(
-                            _hasAssignment ? 'Materi & Lembar Soal' : 'Berkas Materi Perkuliahan',
-                            style: AppTypography.h2.copyWith(fontSize: 18),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        '${attachments.length} Berkas',
-                        style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppDimensions.spaceMd),
-                  if (attachments.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(AppDimensions.spaceLg),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: AppDimensions.roundedMd,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.info_outline_rounded, color: AppColors.textSecondary, size: 20),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Belum ada berkas lampiran yang diunggah dosen untuk sesi ini.',
-                              style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    for (int i = 0; i < attachments.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 10),
-                      _buildAttachmentItem(
-                        title: attachments[i].title,
-                        subtitle: attachments[i].subtitle,
-                        icon: attachments[i].icon,
-                        iconBg: attachments[i].iconBg,
-                        iconColor: attachments[i].iconColor,
-                        onDownload: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Mengunduh ${attachments[i].title}...')),
-                          );
-                        },
-                      ),
-                    ],
-                ],
-              );
-            }),
-
+            _buildAttachmentsSection(),
             const SizedBox(height: AppDimensions.space2Xl),
-
             if (_isLecturerView)
+              _buildLecturerPreviewBanner()
+            else if (!_hasAssignment)
+              _buildNoAssignmentCard()
+            else
+              _buildSubmissionCard(),
+            const SizedBox(height: AppDimensions.space4Xl),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWeekBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppDimensions.roundedFull,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.calendar_today_rounded, size: 14, color: AppColors.primary),
+          const SizedBox(width: 6),
+          Text(
+            widget.weekLabel,
+            style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeadlineBanner() {
+    final stored = _storedMaterial;
+    final hasAssignmentTitle = stored?.assignmentTitle?.trim().isNotEmpty ?? false;
+    final hasAssignmentDesc = stored?.assignmentDescription?.trim().isNotEmpty ?? false;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(AppDimensions.spaceMd),
+          decoration: const BoxDecoration(
+            color: AppColors.warningBg,
+            borderRadius: AppDimensions.roundedMd,
+          ),
+          child: Row(
+            children: [
               Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(AppDimensions.spaceLg),
-                decoration: BoxDecoration(
-                  color: AppColors.primarySubtle.withAlpha(110),
-                  borderRadius: AppDimensions.roundedMd,
-                  border: Border.all(color: AppColors.primary.withAlpha(80)),
-                ),
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                child: const Icon(Icons.timer_outlined, color: AppColors.warningText, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.visibility_rounded, size: 18, color: AppColors.primaryDark),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Pratinjau Detail Materi (Dosen)',
-                              style: AppTypography.labelMd.copyWith(
-                                color: AppColors.primaryDark,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                        _hasAssignment
-                            ? const StatusBadge(label: 'Ada Tugas', variant: BadgeVariant.warning)
-                            : const StatusBadge(label: 'Materi Kuliah', variant: BadgeVariant.primary),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
                     Text(
-                      _hasAssignment
-                          ? 'Pertemuan ini memiliki tugas aktif. Mahasiswa dapat mengunduh berkas di atas dan mengumpulkan tugas sebelum tenggat waktu.'
-                          : 'Pertemuan ini hanya berisi materi perkuliahan tanpa penugasan. Mahasiswa tidak diminta mengumpulkan berkas tugas.',
-                      style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary, height: 1.45),
-                    ),
-                    if (_hasAssignment) ...[
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).pushNamed(
-                              AppRoutes.dosenSubmissions,
-                              arguments: {
-                                'courseName': widget.courseTitle,
-                                'courseCode': widget.courseCode,
-                              },
-                            );
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            minimumSize: const Size(0, 42),
-                            shape: const RoundedRectangleBorder(borderRadius: AppDimensions.roundedFull),
-                          ),
-                          icon: const Icon(Icons.rate_review_outlined, size: 18, color: Colors.white),
-                          label: Text(
-                            'Periksa Pengumpulan Tugas',
-                            style: AppTypography.labelMd.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
-                          ),
-                        ),
+                      'TENGGAT WAKTU',
+                      style: AppTypography.labelSm.copyWith(
+                        color: AppColors.warningText,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
                       ),
-                    ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      (stored?.deadline?.trim().isNotEmpty ?? false)
+                          ? stored!.deadline!
+                          : '20 Sep 2026, 23:59 WIB',
+                      style: AppTypography.labelMd.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ],
                 ),
-              )
-            else if (!_hasAssignment)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(AppDimensions.spaceLg),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: AppDimensions.roundedMd,
-                  border: Border.all(color: AppColors.border),
+              ),
+            ],
+          ),
+        ),
+        if (hasAssignmentTitle || hasAssignmentDesc) ...[
+          const SizedBox(height: AppDimensions.spaceMd),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppDimensions.spaceMd),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: AppDimensions.roundedMd,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hasAssignmentTitle) ...[
+                  Text(
+                    stored!.assignmentTitle!,
+                    style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                ],
+                if (hasAssignmentDesc)
+                  Text(
+                    stored!.assignmentDescription!,
+                    style: AppTypography.bodySm.copyWith(
+                      color: AppColors.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildAttachmentsSection() {
+    final attachments = _attachments;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.folder_open_rounded, color: AppColors.primary, size: 22),
+                const SizedBox(width: 8),
+                Text(
+                  _hasAssignment ? 'Materi & Lembar Soal' : 'Berkas Materi Perkuliahan',
+                  style: AppTypography.h2.copyWith(fontSize: 18),
                 ),
-                child: Row(
+              ],
+            ),
+            Text(
+              '${attachments.length} Berkas',
+              style: AppTypography.labelSm.copyWith(color: AppColors.textSecondary),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppDimensions.spaceMd),
+        if (attachments.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppDimensions.spaceLg),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: AppDimensions.roundedMd,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline_rounded, color: AppColors.textSecondary, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Belum ada berkas lampiran yang diunggah dosen untuk sesi ini.',
+                    style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          for (int i = 0; i < attachments.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _buildAttachmentItem(
+              title: attachments[i].title,
+              subtitle: attachments[i].subtitle,
+              icon: attachments[i].icon,
+              iconBg: attachments[i].iconBg,
+              iconColor: attachments[i].iconColor,
+              onDownload: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Mengunduh ${attachments[i].title}...')),
+                );
+              },
+            ),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildLecturerPreviewBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppDimensions.spaceLg),
+      decoration: BoxDecoration(
+        color: AppColors.primarySubtle.withAlpha(110),
+        borderRadius: AppDimensions.roundedMd,
+        border: Border.all(color: AppColors.primary.withAlpha(80)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.visibility_rounded, size: 18, color: AppColors.primaryDark),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Pratinjau Detail Materi (Dosen)',
+                    style: AppTypography.labelMd.copyWith(
+                      color: AppColors.primaryDark,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              _hasAssignment
+                  ? const StatusBadge(label: 'Ada Tugas', variant: BadgeVariant.warning)
+                  : const StatusBadge(label: 'Materi Kuliah', variant: BadgeVariant.primary),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _hasAssignment
+                ? 'Pertemuan ini memiliki tugas aktif. Mahasiswa dapat mengunduh berkas di atas dan mengumpulkan tugas sebelum tenggat waktu.'
+                : 'Pertemuan ini hanya berisi materi perkuliahan tanpa penugasan. Mahasiswa tidak diminta mengumpulkan berkas tugas.',
+            style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary, height: 1.45),
+          ),
+          if (_hasAssignment) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.of(context).pushNamed(
+                  AppRoutes.dosenSubmissions,
+                  arguments: {'courseName': widget.courseTitle, 'courseCode': widget.courseCode},
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  minimumSize: const Size(0, 42),
+                  shape: const RoundedRectangleBorder(borderRadius: AppDimensions.roundedFull),
+                ),
+                icon: const Icon(Icons.rate_review_outlined, size: 18, color: Colors.white),
+                label: Text(
+                  'Periksa Pengumpulan Tugas',
+                  style: AppTypography.labelMd.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoAssignmentCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppDimensions.spaceLg),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppDimensions.roundedMd,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: const BoxDecoration(
+              color: AppColors.primarySubtle,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.menu_book_rounded, color: AppColors.primaryDark, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Materi Perkuliahan (Tanpa Tugas)',
+                  style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Dosen tidak menambahkan tugas pada pertemuan ini. Silakan pelajari deskripsi dan unduh berkas materi yang tersedia di atas.',
+                  style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary, height: 1.45),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubmissionCard() {
+    return Container(
+      padding: const EdgeInsets.all(AppDimensions.spaceXl),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppDimensions.roundedMd,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: const BoxDecoration(
-                        color: AppColors.primarySubtle,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.menu_book_rounded, color: AppColors.primaryDark, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Materi Perkuliahan (Tanpa Tugas)',
-                            style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Dosen tidak menambahkan tugas pada pertemuan ini. Silakan pelajari deskripsi dan unduh berkas materi yang tersedia di atas.',
-                            style: AppTypography.bodySm.copyWith(color: AppColors.textSecondary, height: 1.45),
-                          ),
-                        ],
-                      ),
+                    Text('Pengumpulan Tugas', style: AppTypography.h2.copyWith(fontSize: 18)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Format $_allowedFormatsDisplay. Batas maksimal $_maxSizeDisplay.',
+                      style: AppTypography.bodySm,
                     ),
                   ],
                 ),
-              )
-            else
-              // Section: Pengumpulan Tugas Card
-              Container(
-              padding: const EdgeInsets.all(AppDimensions.spaceXl),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: AppDimensions.roundedMd,
               ),
-              child: Column(
+              const SizedBox(width: 8),
+              _isSubmitted
+                  ? const StatusBadge(
+                      label: 'Tugas sudah dikumpulkan',
+                      variant: BadgeVariant.success,
+                      showDot: true,
+                    )
+                  : const StatusBadge(
+                      label: 'Belum Dikumpulkan',
+                      variant: BadgeVariant.error,
+                      showDot: true,
+                    ),
+            ],
+          ),
+          if (_isSubmitted) ...[
+            const SizedBox(height: AppDimensions.spaceMd),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: AppDimensions.roundedSm,
+                border: Border.all(color: const Color(0xFF10B981).withAlpha(120)),
+              ),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Card Header
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Pengumpulan Tugas',
-                              style: AppTypography.h2.copyWith(fontSize: 18),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Format $_allowedFormatsDisplay. Batas maksimal $_maxSizeDisplay.',
-                              style: AppTypography.bodySm,
-                            ),
-                          ],
+                  const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Tugas sudah dikumpulkan',
+                          style: AppTypography.labelMd.copyWith(
+                            color: const Color(0xFF065F46),
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      _isSubmitted
-                          ? const StatusBadge(
-                              label: 'Tugas sudah dikumpulkan',
-                              variant: BadgeVariant.success,
-                              showDot: true,
-                            )
-                          : const StatusBadge(
-                              label: 'Belum Dikumpulkan',
-                              variant: BadgeVariant.error,
-                              showDot: true,
-                            ),
-                    ],
-                  ),
-
-                  // Notes Banner if already submitted
-                  if (_isSubmitted) ...[
-                    const SizedBox(height: AppDimensions.spaceMd),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFECFDF5),
-                        borderRadius: AppDimensions.roundedSm,
-                        border: Border.all(color: const Color(0xFF10B981).withAlpha(120)),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 20),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Tugas sudah dikumpulkan',
-                                  style: AppTypography.labelMd.copyWith(
-                                    color: const Color(0xFF065F46),
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Form pengisian tugas tidak dapat diisi lagi karena Anda telah berhasil mengajukan tugas ini ke sistem.',
-                                  style: AppTypography.bodySm.copyWith(
-                                    color: const Color(0xFF047857),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Form pengisian tugas tidak dapat diisi lagi karena Anda telah berhasil mengajukan tugas ini ke sistem.',
+                          style: AppTypography.bodySm.copyWith(
+                            color: const Color(0xFF047857),
+                            fontSize: 12,
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: AppDimensions.spaceLg),
-
-                  // Textarea Field
-                  Text(
-                    'Catatan atau Jawaban Tambahan (Opsional)',
-                    style: AppTypography.labelMd.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: _isSubmitted ? const Color(0xFFF8FAFC) : AppColors.background,
-                      borderRadius: AppDimensions.roundedSm,
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: TextField(
-                      controller: _notesController,
-                      enabled: !_isSubmitted,
-                      maxLines: 4,
-                      style: AppTypography.bodyMd.copyWith(
-                        color: _isSubmitted ? AppColors.textSecondary : AppColors.textPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: _isSubmitted
-                            ? 'Tugas telah diajukan (Form dikunci)'
-                            : 'Tuliskan catatan atau jawaban di sini...',
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        fillColor: Colors.transparent,
-                        contentPadding: const EdgeInsets.all(12),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: AppDimensions.spaceLg),
-
-                  // Dropzone / File Picker
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Berkas Tugas Mandiri',
-                        style: AppTypography.labelMd.copyWith(
-                          fontWeight: FontWeight.w600,
                         ),
-                      ),
-                      Text(
-                        _isSubmitted ? 'Terkunci' : 'Wajib diisi',
-                        style: AppTypography.labelSm.copyWith(
-                          color: _isSubmitted ? AppColors.textSecondary : AppColors.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-
-                  // Dropzone Interactive Box
-                  GestureDetector(
-                    onTap: _isSubmitted ? null : _pickFile,
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                      decoration: BoxDecoration(
-                        color: _isSubmitted ? const Color(0xFFF8FAFC) : AppColors.background,
-                        borderRadius: AppDimensions.roundedLg,
-                        border: Border.all(
-                          color: _selectedFileName != null
-                              ? (_isSubmitted ? const Color(0xFF10B981) : AppColors.primary)
-                              : AppColors.border,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 50,
-                            height: 50,
-                            decoration: BoxDecoration(
-                              color: _selectedFileName != null ? AppColors.successBg : AppColors.primarySubtle,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              _selectedFileName != null ? Icons.check_circle_outline : Icons.cloud_upload_outlined,
-                              size: 28,
-                              color: _selectedFileName != null ? AppColors.successText : AppColors.primary,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            _isSubmitted
-                                ? 'Berkas Telah Diunggah'
-                                : (_selectedFileName != null ? 'Berkas Terpilih!' : 'Unggah Berkas'),
-                            style: AppTypography.labelMd.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _isSubmitted
-                                ? 'Berkas tugas terkunci karena sudah diajukan'
-                                : (_selectedFileName != null
-                                    ? 'Ketuk kembali untuk mengganti berkas'
-                                    : 'Ketuk untuk memilih file (PDF/DOCX, Maks 15MB)'),
-                            textAlign: TextAlign.center,
-                            style: AppTypography.bodySm,
-                          ),
-
-                          // File Preview Sub-card
-                          if (_selectedFileName != null) ...[
-                            const SizedBox(height: 12),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface,
-                                borderRadius: AppDimensions.roundedSm,
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.picture_as_pdf_rounded, size: 18, color: AppColors.primary),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            '$_selectedFileName ($_selectedFileSize)',
-                                            style: AppTypography.labelSm.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (!_isSubmitted)
-                                    IconButton(
-                                      icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textSecondary),
-                                      onPressed: _clearFile,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                      ],
                     ),
-                  ),
-
-                  const SizedBox(height: AppDimensions.spaceMd),
-
-                  // Honor Pledge Agreement
-                  GestureDetector(
-                    onTap: _isSubmitted
-                        ? null
-                        : () {
-                            setState(() => _isOriginalAgreed = !_isOriginalAgreed);
-                          },
-                    child: Container(
-                      padding: const EdgeInsets.all(AppDimensions.spaceSm),
-                      decoration: BoxDecoration(
-                        color: _isSubmitted ? const Color(0xFFF8FAFC) : AppColors.background,
-                        borderRadius: AppDimensions.roundedSm,
-                      ),
-                      child: Row(
-                        children: [
-                          Checkbox(
-                            value: _isOriginalAgreed,
-                            activeColor: _isSubmitted ? const Color(0xFF10B981) : AppColors.primary,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                            onChanged: _isSubmitted
-                                ? null
-                                : (val) {
-                                    setState(() => _isOriginalAgreed = val ?? false);
-                                  },
-                          ),
-                          Expanded(
-                            child: Text(
-                              'Saya menyatakan bahwa tugas ini adalah hasil karya orisinal mandiri.',
-                              style: AppTypography.bodySm.copyWith(
-                                color: _isSubmitted ? AppColors.textSecondary : AppColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: AppDimensions.spaceLg),
-
-                  // Submit CTA Button
-                  ElevatedButton(
-                    onPressed: (_isSubmitting || _isSubmitted) ? null : _handleSubmit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _isSubmitted ? const Color(0xFFE2E8F0) : AppColors.primary,
-                      foregroundColor: _isSubmitted ? const Color(0xFF065F46) : Colors.white,
-                      disabledBackgroundColor: const Color(0xFFF1F5F9),
-                      disabledForegroundColor: const Color(0xFF047857),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: AppDimensions.roundedFull,
-                      ),
-                    ),
-                    child: _isSubmitting
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                _isSubmitted ? Icons.check_circle_rounded : Icons.send_rounded,
-                                size: 18,
-                                color: _isSubmitted ? const Color(0xFF10B981) : Colors.white,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                _isSubmitted ? 'Tugas sudah dikumpulkan' : 'Kirim Tugas',
-                                style: AppTypography.labelLg.copyWith(
-                                  color: _isSubmitted ? const Color(0xFF047857) : Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
                   ),
                 ],
               ),
             ),
+          ],
+          const SizedBox(height: AppDimensions.spaceLg),
+          Text(
+            'Catatan atau Jawaban Tambahan (Opsional)',
+            style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(
+              color: _isSubmitted ? const Color(0xFFF8FAFC) : AppColors.background,
+              borderRadius: AppDimensions.roundedSm,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: TextField(
+              controller: _notesController,
+              enabled: !_isSubmitted,
+              maxLines: 4,
+              style: AppTypography.bodyMd.copyWith(
+                color: _isSubmitted ? AppColors.textSecondary : AppColors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                hintText: _isSubmitted
+                    ? 'Tugas telah diajukan (Form dikunci)'
+                    : 'Tuliskan catatan atau jawaban di sini...',
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                fillColor: Colors.transparent,
+                contentPadding: const EdgeInsets.all(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppDimensions.spaceLg),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Berkas Tugas Mandiri',
+                style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                _isSubmitted ? 'Terkunci' : 'Wajib diisi',
+                style: AppTypography.labelSm.copyWith(
+                  color: _isSubmitted ? AppColors.textSecondary : AppColors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _buildDropzone(),
+          const SizedBox(height: AppDimensions.spaceMd),
+          GestureDetector(
+            onTap: _isSubmitted ? null : () => setState(() => _isOriginalAgreed = !_isOriginalAgreed),
+            child: Container(
+              padding: const EdgeInsets.all(AppDimensions.spaceSm),
+              decoration: BoxDecoration(
+                color: _isSubmitted ? const Color(0xFFF8FAFC) : AppColors.background,
+                borderRadius: AppDimensions.roundedSm,
+              ),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: _isOriginalAgreed,
+                    activeColor: _isSubmitted ? const Color(0xFF10B981) : AppColors.primary,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                    onChanged: _isSubmitted
+                        ? null
+                        : (val) => setState(() => _isOriginalAgreed = val ?? false),
+                  ),
+                  Expanded(
+                    child: Text(
+                      'Saya menyatakan bahwa tugas ini adalah hasil karya orisinal mandiri.',
+                      style: AppTypography.bodySm.copyWith(
+                        color: _isSubmitted ? AppColors.textSecondary : AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppDimensions.spaceLg),
+          ElevatedButton(
+            onPressed: (_isSubmitting || _isSubmitted) ? null : _handleSubmit,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _isSubmitted ? const Color(0xFFE2E8F0) : AppColors.primary,
+              foregroundColor: _isSubmitted ? const Color(0xFF065F46) : Colors.white,
+              disabledBackgroundColor: const Color(0xFFF1F5F9),
+              disabledForegroundColor: const Color(0xFF047857),
+              shape: const RoundedRectangleBorder(borderRadius: AppDimensions.roundedFull),
+            ),
+            child: _isSubmitting
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _isSubmitted ? Icons.check_circle_rounded : Icons.send_rounded,
+                        size: 18,
+                        color: _isSubmitted ? const Color(0xFF10B981) : Colors.white,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _isSubmitted ? 'Tugas sudah dikumpulkan' : 'Kirim Tugas',
+                        style: AppTypography.labelLg.copyWith(
+                          color: _isSubmitted ? const Color(0xFF047857) : Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 
-            const SizedBox(height: AppDimensions.space4Xl),
+  Widget _buildDropzone() {
+    return GestureDetector(
+      onTap: _isSubmitted ? null : _pickFile,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+        decoration: BoxDecoration(
+          color: _isSubmitted ? const Color(0xFFF8FAFC) : AppColors.background,
+          borderRadius: AppDimensions.roundedLg,
+          border: Border.all(
+            color: _selectedFileName != null
+                ? (_isSubmitted ? const Color(0xFF10B981) : AppColors.primary)
+                : AppColors.border,
+            width: 1.5,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 50,
+              height: 50,
+              decoration: BoxDecoration(
+                color: _selectedFileName != null ? AppColors.successBg : AppColors.primarySubtle,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                _selectedFileName != null ? Icons.check_circle_outline : Icons.cloud_upload_outlined,
+                size: 28,
+                color: _selectedFileName != null ? AppColors.successText : AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _isSubmitted
+                  ? 'Berkas Telah Diunggah'
+                  : (_selectedFileName != null ? 'Berkas Terpilih!' : 'Unggah Berkas'),
+              style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _isSubmitted
+                  ? 'Berkas tugas terkunci karena sudah diajukan'
+                  : (_selectedFileName != null
+                      ? 'Ketuk kembali untuk mengganti berkas'
+                      : 'Ketuk untuk memilih file (PDF/DOCX, Maks 15MB)'),
+              textAlign: TextAlign.center,
+              style: AppTypography.bodySm,
+            ),
+            if (_selectedFileName != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: const BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: AppDimensions.roundedSm,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Icon(Icons.picture_as_pdf_rounded, size: 18, color: AppColors.primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '$_selectedFileName ($_selectedFileSize)',
+                              style: AppTypography.labelSm.copyWith(fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (!_isSubmitted)
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textSecondary),
+                        onPressed: _clearFile,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1193,7 +1144,7 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
   }) {
     return Container(
       padding: const EdgeInsets.all(AppDimensions.spaceMd),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: AppColors.surface,
         borderRadius: AppDimensions.roundedMd,
       ),
@@ -1202,10 +1153,7 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
           Container(
             width: 44,
             height: 44,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: AppDimensions.roundedSm,
-            ),
+            decoration: BoxDecoration(color: iconBg, borderRadius: AppDimensions.roundedSm),
             child: Icon(icon, color: iconColor, size: 24),
           ),
           const SizedBox(width: 12),
@@ -1215,26 +1163,18 @@ class _MaterialDetailScreenState extends State<MaterialDetailScreen> {
               children: [
                 Text(
                   title,
-                  style: AppTypography.labelMd.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: AppTypography.labelMd.copyWith(fontWeight: FontWeight.w600),
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: AppTypography.bodySm,
-                ),
+                Text(subtitle, style: AppTypography.bodySm),
               ],
             ),
           ),
           Container(
             width: 38,
             height: 38,
-            decoration: const BoxDecoration(
-              color: AppColors.background,
-              shape: BoxShape.circle,
-            ),
+            decoration: const BoxDecoration(color: AppColors.background, shape: BoxShape.circle),
             child: IconButton(
               icon: const Icon(Icons.download_rounded, size: 20),
               color: AppColors.textPrimary,

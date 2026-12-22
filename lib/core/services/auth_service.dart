@@ -83,8 +83,42 @@ class AuthService {
 
   Future<UserModel?> refreshProfile() => currentProfile(forceRefresh: true);
 
-  void updateCachedProfile(UserModel profile) {
-    profileNotifier.value = profile;
+  Future<UserModel?> updateProfile({
+    required String namaLengkap,
+    required String nim,
+    required String email,
+    required String programStudi,
+    Uint8List? avatarBytes,
+    String? newPassword,
+  }) async {
+    final client = SupabaseConfig.client;
+    final user = client?.auth.currentUser;
+    if (client == null || user == null) return null;
+
+    String? avatarPath;
+    if (avatarBytes != null) {
+      avatarPath = '${user.id}/avatar_${DateTime.now().millisecondsSinceEpoch}.png';
+      await client.storage.from('profile-avatars').uploadBinary(
+            avatarPath,
+            avatarBytes,
+            fileOptions: const FileOptions(contentType: 'image/png', upsert: false),
+          );
+    }
+
+    final payload = <String, dynamic>{
+      'nama_lengkap': namaLengkap.trim(),
+      'nim': nim.trim(),
+      'email': email.trim(),
+      'program_studi': programStudi.trim(),
+      'updated_at': DateTime.now().toIso8601String(),
+      'avatar_url': ?avatarPath,
+    };
+    await client.from('profiles').update(payload).eq('id', user.id);
+    final updated = await refreshProfile();
+    if (newPassword != null && newPassword.isNotEmpty) {
+      await client.auth.updateUser(UserAttributes(password: newPassword));
+    }
+    return updated;
   }
 
   Future<UserModel> _profileFor(String userId) async {
